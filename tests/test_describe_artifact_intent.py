@@ -1,4 +1,4 @@
-"""Intenção «describe_artifact» (CHAT_DESCRIBE_ARTIFACT_INTENT): o frontend diz
+"""Intenção «describe_artifact»: o frontend diz
 qual é a peça («Ver na tour»), não há pesquisa, e a resposta é só sobre ela.
 
     python -m unittest tests.test_describe_artifact_intent
@@ -66,7 +66,6 @@ class TestDescribeArtifactIntent(_Base):
 
     def _describe_service(self, llm=None, gateway=None, **flags):
         settings = self._settings(**{
-            "CHAT_DESCRIBE_ARTIFACT_INTENT": True, "CHAT_SELECTED_ARTIFACT_AUTO_RELEASE": True,
             "CHAT_COMPACT_ANSWER_CONTEXT": True, **flags,
         })
         service = self._service(settings, llm=llm or _DescribeLLM())
@@ -168,11 +167,6 @@ class TestDescribeArtifactIntent(_Base):
         service = self._describe_service(llm=_DescribeLLM("Olá, veja este par de sapatos de seda."))
         response = asyncio.run(service.handle_message(self._describe_request()))
         self.assertEqual(response.reply, "Este par de sapatos de seda.")
-
-    def test_flag_off_goes_to_the_normal_path(self) -> None:
-        service = self._describe_service(CHAT_DESCRIBE_ARTIFACT_INTENT=False)
-        with self.assertRaises(_SearchCalled):
-            asyncio.run(service.handle_message(self._describe_request()))
 
     def test_other_intents_and_missing_selection_go_to_the_normal_path(self) -> None:
         service = self._describe_service()

@@ -36,6 +36,11 @@ desse caminho. A classificação foi feita flag a flag, mas sem correr o backend
   sempre pela posição na visita, a frase é sempre redigida pelo modelo (com o texto por template quando ele falha),
   e o nome completo de uma sala ganha sempre à regra dos percursos.
 
+- **A peça de que se fala** (4): `CHAT_IMPLICIT_ARTIFACT_CONTEXT`, `CHAT_IMPLICIT_ARTIFACT_MODEL`,
+  `CHAT_SELECTED_ARTIFACT_AUTO_RELEASE` e `CHAT_DESCRIBE_ARTIFACT_INTENT` passaram a comportamento fixo: sem peça
+  selecionada, o modelo diz de que peça do ecrã fala a mensagem (com as regras como rede); com peça selecionada, um
+  pedido que não é sobre ela liberta-a; e «Ver na tour» apresenta a peça sem pesquisa.
+
 As contagens e as listas abaixo são as de 2026-12-05, antes destas saídas.
 
 ## 1. Passar a comportamento fixo (53)

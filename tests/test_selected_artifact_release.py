@@ -82,15 +82,8 @@ class TestSelectedArtifactDecision(_Base):
 class TestSelectedArtifactRelease(_Base):
     SELECTED = {"selected_artifact": {"artifact_id": "a-19663", "inventory_number": "19663", "title": "Barrete"}}
 
-    def test_flag_off_keeps_old_behaviour(self) -> None:
-        service = self._service(self._settings(CHAT_SELECTED_ARTIFACT_AUTO_RELEASE=False))
-        request = self._request("Onde estou?", {"panorama_key": "pan_musica"})
-        request.metadata.update(self.SELECTED)
-        response = asyncio.run(service.handle_message(request))
-        self.assertIsNone(response.selected_artifact_status)
-
     def test_independent_request_releases_the_piece(self) -> None:
-        service = self._service(self._settings(CHAT_SELECTED_ARTIFACT_AUTO_RELEASE=True))
+        service = self._service(self._settings())
         request = self._request("Onde estou?", {"panorama_key": "pan_musica"})
         request.metadata.update(self.SELECTED)
         response = asyncio.run(service.handle_message(request))
@@ -98,7 +91,7 @@ class TestSelectedArtifactRelease(_Base):
         self.assertIn("Sala da Música", response.reply)
 
     def test_without_selection_there_is_no_status(self) -> None:
-        service = self._service(self._settings(CHAT_SELECTED_ARTIFACT_AUTO_RELEASE=True))
+        service = self._service(self._settings())
         response = asyncio.run(service.handle_message(self._request("Onde estou?", {"panorama_key": "pan_musica"})))
         self.assertIsNone(response.selected_artifact_status)
 

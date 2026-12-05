@@ -1,4 +1,4 @@
-"""Peça implícita pelo modelo (CHAT_IMPLICIT_ARTIFACT_MODEL): quando a mensagem diz o nome de
+"""Peça implícita pelo modelo: quando a mensagem diz o nome de
 uma peça do ecrã, quem diz qual é passa a ser o modelo, com a lista das peças mostradas (os
 cartões e as outras peças dos conjuntos deles).
 
@@ -12,7 +12,6 @@ from __future__ import annotations
 import asyncio
 from types import SimpleNamespace
 
-from app.core.config import Settings
 from app.prompts.query_planner_prompts import build_implicit_artifact_prompt
 from app.schemas.chat import ArtifactResult, ChatMessageResponse
 from tests.test_tour_location import _Base
@@ -61,8 +60,8 @@ class _SetGateway:
 
 
 class TestImplicitArtifactByModel(_Base):
-    def _service_with(self, preprocess: _Preprocess, *, flag: bool = True, stored: bool = True, fail_sets: bool = False):
-        service = self._service(self._settings(CHAT_IMPLICIT_ARTIFACT_CONTEXT=True, CHAT_IMPLICIT_ARTIFACT_MODEL=flag))
+    def _service_with(self, preprocess: _Preprocess, *, stored: bool = True, fail_sets: bool = False):
+        service = self._service(self._settings())
         service._preprocess_llm_service = preprocess
         service.opensearch_gateway = _SetGateway(fail=fail_sets)
         if stored:
@@ -87,15 +86,6 @@ class TestImplicitArtifactByModel(_Base):
         response = asyncio.run(service.handle_message(request))
         subject = response.subject_artifact
         return (subject.artifact_id, subject.resolved_by) if subject is not None else (None, None)
-
-    def test_off_by_default_the_rules_decide(self) -> None:
-        self.assertFalse(Settings(_env_file=None).CHAT_IMPLICIT_ARTIFACT_MODEL)
-        preprocess = _Preprocess("E")
-        service = self._service_with(preprocess, flag=False)
-        # a regra do título só vê os cartões: «Painel» bate com o único que começa assim
-        self.assertEqual(self._ask(service, "O que representa o Painel dos Frades?"), ("p2", "title"))
-        self.assertEqual(preprocess.prompts, [])
-        self.assertEqual(service.opensearch_gateway.calls, [])
 
     def test_the_model_names_a_piece_of_the_set(self) -> None:
         preprocess = _Preprocess("E")

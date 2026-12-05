@@ -88,8 +88,8 @@ class TestImplicitArtifact(_Base):
 
 
 class TestImplicitArtifactWiring(_Base):
-    def _run(self, flag: bool, message: str):
-        service = self._service(self._settings(CHAT_IMPLICIT_ARTIFACT_CONTEXT=flag))
+    def _run(self, message: str):
+        service = self._service(self._settings())
         seen = {}
 
         async def fake(payload, *, status_cb=None):
@@ -105,7 +105,7 @@ class TestImplicitArtifactWiring(_Base):
         return response, seen["metadata"]
 
     def test_resolved_piece_is_injected_and_reported(self) -> None:
-        response, metadata = self._run(True, "Fala-me do segundo")
+        response, metadata = self._run("Fala-me do segundo")
         self.assertEqual(metadata["selected_artifact"]["artifact_id"], "a2")
         self.assertEqual(response.subject_artifact.artifact_id, "a2")
         self.assertEqual(response.subject_artifact.resolved_by, "ordinal")
@@ -113,16 +113,11 @@ class TestImplicitArtifactWiring(_Base):
         self.assertIn("«Vestido (duas peças)/Feminino» (5622)", self.last_message)
 
     def test_context_question_is_not_rewritten(self) -> None:
-        self._run(True, "De que é feito?")
+        self._run("De que é feito?")
         self.assertEqual(self.last_message, "De que é feito?")
 
     def test_new_search_goes_without_piece(self) -> None:
-        response, metadata = self._run(True, "Encontra chapéus de mulher")
-        self.assertNotIn("selected_artifact", metadata)
-        self.assertIsNone(response.subject_artifact)
-
-    def test_flag_off(self) -> None:
-        response, metadata = self._run(False, "De que é feito?")
+        response, metadata = self._run("Encontra chapéus de mulher")
         self.assertNotIn("selected_artifact", metadata)
         self.assertIsNone(response.subject_artifact)
 

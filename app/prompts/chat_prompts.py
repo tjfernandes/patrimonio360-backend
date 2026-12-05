@@ -770,7 +770,7 @@ def build_describe_artifact_prompt(
     language: str | None = None,
     uncertain_percent: int | None = None,
 ) -> str:
-    """Prompt da intenção «describe_artifact» (CHAT_DESCRIBE_ARTIFACT_INTENT).
+    """Prompt da intenção «describe_artifact».
 
     Sem pesquisa: só o cartão da peça a que o visitante acabou de chegar na
     visita. `user_message` é o nome e o n.º que o frontend envia. Com
