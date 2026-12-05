@@ -23,10 +23,11 @@ VEZES = next((int(a[1:]) for a in sys.argv[1:] if a.startswith("x") and a[1:].is
 async def letra(llm, mensagem, tempos):
     inicio = time.perf_counter()
     r = await llm.generate(message=build_visual_request_prompt(message=mensagem),
-                           response_format=ResponseFormatObject(type="json_object"), max_tokens=30)
+                           response_format=ResponseFormatObject(type="json_object"), max_tokens=120)
     tempos.append((time.perf_counter() - inicio) * 1000)
     dados = r.parsed_json
-    return str(dados.get("resposta") or "").strip().upper()[:1] if isinstance(dados, dict) else "?"
+    disse = str(dados.get("resposta") or "").strip().casefold() if isinstance(dados, dict) else ""
+    return "A" if disse in ("sim", "a") else ("B" if disse else "?")   # «sim» é o pedido pelo aspeto
 
 
 async def principal():

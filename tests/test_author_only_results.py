@@ -311,7 +311,8 @@ class TestAuthorOnlyResults(_WithStoredSearch):
         prompt = build_author_only_prompt(message="Há esculturas de Machado de Castro?", words="Machado de Castro")
         self.assertIn("«Há esculturas de Machado de Castro?»", prompt)
         self.assertEqual(prompt.count("«Machado de Castro»"), 5)
-        self.assertIn('{"resposta": "A", "B", "C" ou "D"}', prompt)
+        self.assertIn('"resposta": "A", "B", "C" ou "D"}', prompt)
+        self.assertEqual(prompt.user, "Mensagem de um visitante do museu:\n«Há esculturas de Machado de Castro?»")
 
 
 FOLLOW_UP = "Que mais obras existem deste autor?"

@@ -4,12 +4,16 @@ candidatas do índice.
 O kNN do Qwen3-VL-Embedding devolve peças parecidas; só o cosseno não
 distingue duas casacas gémeas nem percebe que um painel pintado na parede não
 é um leque. Dado o recorte e uma grelha com as fotos das candidatas (A, B, C),
-o VLM (Qwen3-VL-8B no vLLM da :8005) diz qual é exatamente a mesma peça, ou
+o modelo de visão (o de POINT_VERIFY_MODEL, num servidor compatível com a API da OpenAI) diz qual é exatamente a mesma peça, ou
 nenhuma. Medido offline em 10 panoramas (2026-10-28): a cobertura das peças
 com hotspot passou de 1/67 para 31/72; as escolhas erradas eram decoração do
 edifício com cosseno < 0,6, daí o travão POINT_VERIFY_MIN_SCORE.
 
 Sem resposta do VLM (desligado, lento, erro) o fluxo segue como antes.
+
+A medição foi feita com o Qwen3-VL-8B, que deixou de se usar a 2026-12-05
+(docs/pre-processamento-na-amalia.md). Desde então POINT_VERIFY_ENABLED está
+desligada e não há modelo por omissão: a AMALIA-VL é a candidata, por medir.
 """
 
 from __future__ import annotations

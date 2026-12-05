@@ -434,7 +434,9 @@ class TestAuthorFunctions(unittest.TestCase):
         self.assertIn("Na mensagem, «Porto» é o nome de quê?", prompt)
         self.assertNotIn("Silva", prompt)
         self.assertNotIn("Museu Nacional", prompt)
-        self.assertTrue(prompt.rstrip().endswith('{"resposta": "A" a "F"}'))
+        self.assertTrue(prompt.rstrip().endswith('"resposta": "A" a "F"}'))
+        # a pergunta fica com a mensagem (mediu melhor assim, ao contrário das outras perguntas de escolha)
+        self.assertIn("é o nome de quê?", prompt.user)
 
 
 class _CreatorsClient:

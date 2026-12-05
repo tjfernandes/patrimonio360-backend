@@ -26,7 +26,7 @@ async def principal():
         prompt = build_visual_pick_prompt(user_message=caso["pedido"], pieces=[(p["titulo"], p["aspeto"]) for p in pecas])
         inicio = time.perf_counter()
         r = await llm.generate(message=prompt, response_format=ResponseFormatObject(type="json_object"),
-                               max_tokens=40 + 12 * len(pecas))
+                               max_tokens=60 + 20 * len(pecas))
         tempos.append((time.perf_counter() - inicio) * 1000)
         sim = []
         for rotulo, veredicto in (r.parsed_json or {}).items():

@@ -12,7 +12,7 @@ import unittest
 from types import SimpleNamespace
 
 from app.core.config import Settings
-from app.prompts.query_planner_prompts import build_listing_guard_prompt, build_listing_request_prompt
+from app.prompts.query_planner_prompts import PREPROCESS_SYSTEM, build_listing_guard_prompt, build_listing_request_prompt
 from app.services.catalogue_analytics import LISTING_FACETS, mentions_tour_scope
 from app.services.opensearch_client import OpenSearchGateway
 from tests.test_tour_location import _Base, _RouterCalled
@@ -21,16 +21,16 @@ from tests.test_tour_location import _Base, _RouterCalled
 class _Preprocess:
     """Responde às duas perguntas das listagens pelo que o teste dita."""
 
-    def __init__(self, resposta: str = "A", nomeia: str = "B") -> None:
-        self.resposta, self.nomeia, self.asked = resposta, nomeia, []
+    def __init__(self, resposta: str = "A", geral: str = "sim") -> None:
+        self.resposta, self.geral, self.asked = resposta, geral, []
 
     async def generate(self, *, message, **_kwargs):
         if "Que resposta espera o visitante?" in message:
             self.asked.append("resposta")
             return SimpleNamespace(parsed_json={"resposta": self.resposta})
-        if "A mensagem nomeia alguma coisa?" in message:
-            self.asked.append("nomeia")
-            return SimpleNamespace(parsed_json={"nomeia": self.nomeia})
+        if "sem dizer nenhuma em concreto?" in message:
+            self.asked.append("geral")
+            return SimpleNamespace(parsed_json={"o_que_pede": "…", "geral": self.geral})
         raise _RouterCalled("outra chamada ao modelo")
 
 
@@ -95,7 +95,7 @@ class TestListings(_Base):
         self.assertEqual(response.reply, "Nas fichas do museu há 451 autores identificados; 2014 das 3658 peças têm autor indicado. "
                                          "Os 2 com mais peças: Gonçalves, Nuno (12), Lopes, Gregório (9).")
         self.assertEqual(response.artifact_results, [])
-        self.assertEqual(preprocess.asked, ["resposta", "nomeia"])
+        self.assertEqual(preprocess.asked, ["resposta", "geral"])
         call = service.opensearch_gateway.facet_calls[-1]
         self.assertEqual((call["field"], call["in_tour"], call["category"]), ("creator_ids", False, None))
 
@@ -134,11 +134,11 @@ class TestListings(_Base):
         self.assertEqual(service.opensearch_gateway.facet_calls[-1]["category"], "pintura")
 
     def test_the_guard_sends_named_things_to_the_search(self) -> None:
-        preprocess = _Preprocess("D", nomeia="A")
+        preprocess = _Preprocess("D", geral="não")
         service = self._service_with(preprocess)
         with self.assertRaises(_RouterCalled):
             self._ask(service, "Há esculturas em madeira?")
-        self.assertEqual(preprocess.asked, ["resposta", "nomeia"])
+        self.assertEqual(preprocess.asked, ["resposta", "geral"])
         self.assertEqual(service.opensearch_gateway.facet_calls, [])
 
     def test_pieces_are_not_listings_and_the_guard_is_not_asked(self) -> None:
@@ -234,19 +234,23 @@ class TestMeasuredWording(unittest.TestCase):
 
     def test_request_prompt(self) -> None:
         prompt = build_listing_request_prompt(message="Que autores há?")
+        # a pergunta e as opções vão na mensagem de sistema; a do utilizador é só a mensagem do visitante,
         # sem o nome do museu: com ele, a decisão do modelo mudava de museu para museu
-        self.assertTrue(prompt.startswith("Mensagem de um visitante do museu:\n«Que autores há?»\n\nQue resposta espera o visitante?\n"))
+        self.assertEqual(prompt.user, "Mensagem de um visitante do museu:\n«Que autores há?»")
+        self.assertTrue(prompt.system.startswith(PREPROCESS_SYSTEM + "\n\nQue resposta espera o visitante?\n"))
         self.assertIn("A) peças do museu (uma ou várias), ou informação sobre uma peça\n", prompt)
         self.assertIn("F) os locais ou países de onde as peças do museu vêm\n", prompt)
-        self.assertTrue(prompt.endswith('I) outra coisa\nResponde só com JSON: {"resposta": "A" a "I"}'))
+        # antes da letra, o que a mensagem pede: sem isso a AMÁLIA escolhia a primeira opção em quase tudo
+        self.assertTrue(prompt.system.endswith(
+            'I) outra coisa\nResponde só com JSON: {"o_que_pede": "em poucas palavras, o que a mensagem pede", "resposta": "A" a "I"}'))
         self.assertEqual(sorted(LISTING_FACETS), list("BCDEFGH"))
 
     def test_guard_prompt(self) -> None:
         prompt = build_listing_guard_prompt(message="Há esculturas em madeira?")
-        self.assertTrue(prompt.startswith("Mensagem de um visitante do museu:\n«Há esculturas em madeira?»\n\n"))
-        self.assertIn("A mensagem nomeia alguma coisa?\n", prompt)
-        self.assertIn("B) não: só pergunta quais existem (que autores, que tipos de peças, que materiais, que estilos…)\n", prompt)
-        self.assertTrue(prompt.endswith('Responde só com JSON: {"nomeia": "A", "B" ou "C"}'))
+        self.assertEqual(prompt.user, "Mensagem de um visitante do museu:\n«Há esculturas em madeira?»")
+        self.assertIn("que coisas existem no museu (que autores, que tipos de peças, que materiais", prompt.system)
+        self.assertIn("Responde «não» se a mensagem diz uma coisa concreta", prompt.system)
+        self.assertTrue(prompt.system.endswith('"geral": "sim" ou "não"}'))
 
     def test_tour_scope(self) -> None:
         self.assertTrue(mentions_tour_scope("Que tipos de peças há nesta visita?"))

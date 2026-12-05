@@ -60,7 +60,7 @@ class TestDraftWithSummaries(_Base):
         self.assertEqual(len(per_piece), 3)   # um pedido por ficha, só com ela
         for prompt in per_piece:
             self.assertEqual(prompt.count("Título: "), 1)
-            self.assertIn("no máximo 25 palavras ao todo", prompt)
+            self.assertIn("no máximo 20 palavras ao todo", prompt)
             self.assertNotIn("Na visita virtual", prompt)
         opening = [prompt for prompt in thinker.prompts if "FICHAS:\n" in prompt]
         self.assertEqual(len(opening), 1)
@@ -136,7 +136,7 @@ class TestDraftWithSummaries(_Base):
         for prompt in (sentence, visual, opening):
             self.assertNotIn("livro", prompt)
             self.assertNotIn("por exemplo", prompt)
-        self.assertIn("at most 25 words in all", build_draft_sentence_prompt(user_message="boats", card="x", language="en", card_summary=True))
+        self.assertIn("at most 20 words in all", build_draft_sentence_prompt(user_message="boats", card="x", language="en", card_summary=True))
         self.assertIn("speaks of none in particular", build_draft_opening_prompt(user_message="boats", cards="x", language="en", card_summaries=True))
         # sem a flag os prompts são os de sempre
         self.assertIn("uma frase com no máximo 15 palavras", build_draft_sentence_prompt(user_message="retratos", card="x"))
@@ -300,3 +300,39 @@ class TestInTheSearch(_Flow):
         page = self._page(service, response)
         self.assertEqual({card.card_summary for card in page.artifact_results}, {None})
         self.assertEqual(len(pre.prompts), before)
+
+
+class TestSplitPrompts(_Base):
+    """A instrução vai na mensagem de sistema e os dados na do utilizador (docs/pre-processamento-na-amalia.md)."""
+
+    def test_the_draft_prompts_keep_the_record_for_the_user_message(self) -> None:
+        from app.prompts.parts import SplitPrompt, split_prompt
+
+        sentence = build_draft_sentence_prompt(user_message="pinturas com barcos", card="FICHA-DE-TESTE", card_summary=True)
+        opening = build_draft_opening_prompt(user_message="Quem pintou?", cards="FICHAS-DE-TESTE", card_summaries=True)
+        for prompt, data in ((sentence, "FICHA:\nFICHA-DE-TESTE"), (opening, "FICHAS:\nFICHAS-DE-TESTE")):
+            self.assertIsInstance(prompt, SplitPrompt)
+            self.assertEqual(prompt.user, data)
+            self.assertTrue(prompt.system.startswith("És o pré-processador de um guia de museu."))
+            # como texto é a instrução seguida dos dados: é o que os registos e os modelos falsos dos testes leem
+            self.assertEqual(str(prompt), f"{prompt.system}\n\n{prompt.user}")
+        self.assertEqual(split_prompt(sentence, None), (sentence.user, sentence.system))
+        self.assertEqual(split_prompt("texto simples", "sistema"), ("texto simples", "sistema"))
+        self.assertEqual(split_prompt(sentence, "antes"), (sentence.user, "antes\n\n" + sentence.system))
+
+    def test_the_model_service_sends_the_instruction_as_the_system_message(self) -> None:
+        from app.prompts.parts import SplitPrompt
+        from app.services.llm_service import LLMService
+
+        service = LLMService(self._settings(LLM_BASE_URL="http://127.0.0.1:9/v1/chat/completions", LLM_MODEL="m", LLM_API_KEY="k"))
+        sent: dict = {}
+
+        async def complete(_client, payload):
+            sent.update(payload)
+            message = type("M", (), {"content": '{"ok": true}'})()
+            choice = type("C", (), {"message": message, "finish_reason": "stop"})()
+            return type("R", (), {"choices": [choice], "usage": None, "model": "m"})()
+
+        service._complete = complete
+        asyncio.run(service.generate(message=SplitPrompt(system="INSTRUÇÃO", user="DADOS"), response_format=ResponseFormatObject(type="json_object")))
+        self.assertEqual([(m["role"], m["content"]) for m in sent["messages"]], [("system", "INSTRUÇÃO"), ("user", "DADOS")])

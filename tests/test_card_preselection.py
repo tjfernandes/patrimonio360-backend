@@ -1,7 +1,6 @@
-"""Pré-processamento noutro modelo (CHAT_PREPROCESS_LLM_ENABLED) e escolha dos
-cartões antes da resposta (CHAT_PRESELECT_CARDS): o modelo de pré-processamento
-diz que cartões correspondem ao pedido, a AMÁLIA só vê esses e deixa de
-escrever o bloco «[[cartões: …]]».
+"""Escolha dos cartões antes da resposta (CHAT_PRESELECT_CARDS): o
+pré-processamento diz que cartões correspondem ao pedido, o texto final só vê
+esses e deixa de levar o bloco «[[cartões: …]]».
 
     python -m unittest tests.test_card_preselection
 """
@@ -13,7 +12,9 @@ import json
 from app.core.config import Settings
 from app.schemas.chat import ResponseFormatObject
 from app.services.chat_service import ChatService
-from app.services.llm_service import LLMResponse, LLMService, preprocess_llm_settings
+from app.prompts.chat_prompts import build_card_preselection_prompt
+from app.prompts.parts import SplitPrompt
+from app.services.llm_service import LLMResponse, get_llm_service, get_preprocess_llm_service
 from tests.test_model_selects_cards import MNAZ_DOCS, TestEndToEnd, _FinalLLM, _SearchGateway
 from tests.test_tour_location import _Base
 
@@ -78,6 +79,24 @@ class TestPreselectCards(_Base):
         self.assertEqual(len(event["retrieved_artifacts"]), 8)
         self.assertEqual([a["artifact_id"] for a in event["shown_artifacts"]], ["d5"])
 
+    def test_a_request_for_several_pieces_keeps_every_card_of_the_search(self) -> None:
+        # num pedido por várias peças a lista da AMÁLIA deixava cartões certos de fora: ficam todos
+        reply = {"o_que_pede": "azulejos", "pede": "várias peças", "cartoes": ["doc_2", "doc_5"]}
+        llm, pre = _FinalLLM("Encontrei estes azulejos."), _PreLLM(reply)
+        service = self._search_service(llm, pre)
+        response = self._ask(service, "mostra-me azulejos")
+        self.assertEqual(len(response.artifact_results), 8)
+        selection = service.query_logger.events[-1]["card_selection"]
+        self.assertEqual((selection["rule"], selection["asks_for"], selection["model_cards"]), ("preselect", "several", list(range(1, 9))))
+
+    def test_a_request_for_one_piece_keeps_the_models_choice(self) -> None:
+        reply = {"o_que_pede": "a Fuga para o Egipto da Madre de Deus", "pede": "uma peça concreta", "cartoes": [{"rotulo": "doc_5"}]}
+        llm, pre = _FinalLLM("É a Fuga para o Egipto."), _PreLLM(reply)
+        service = self._search_service(llm, pre)
+        response = self._ask(service, "mostra-me a fuga para o egipto da madre de deus")
+        self.assertEqual([a.artifact_id for a in response.artifact_results], ["d5"])
+        self.assertEqual(service.query_logger.events[-1]["card_selection"]["asks_for"], "one")
+
     def test_search_order_is_kept_and_several_cards_stay(self) -> None:
         llm, pre = _FinalLLM("Encontrei três martírios."), _PreLLM({"cartoes": ["doc_3", "doc_1", "doc_2", "doc_3"]})
         response = self._ask(self._search_service(llm, pre), "encontra martírios de santos")
@@ -107,18 +126,16 @@ class TestPreprocessService(_Base):
         llm = _FinalLLM("x")
         self.assertIs(self._service(self._settings(), llm=llm).preprocess_llm_service, llm)
 
-    def test_settings_point_at_the_preprocess_model_with_the_main_llm_as_fallback(self) -> None:
-        settings = Settings(
-            LLM_BASE_URL="http://127.0.0.1:8004/v1/chat/completions", LLM_MODEL="amalia", LLM_API_KEY="k",
-            CHAT_PREPROCESS_LLM_BASE_URL="http://127.0.0.1:8005/v1", CHAT_PREPROCESS_LLM_MODEL="qwen",
-        )
-        pre = preprocess_llm_settings(settings)
-        self.assertEqual(pre.llm_openai_base_url_resolved, "http://127.0.0.1:8005/v1")
-        self.assertEqual(pre.llm_model_resolved, "qwen")
-        self.assertEqual(pre.llm_fallback_openai_base_url_resolved, "http://127.0.0.1:8004/v1")
-        self.assertEqual(pre.LLM_FALLBACK_MODEL, "amalia")
-        service = LLMService(pre)
-        self.assertIsNotNone(service.fallback_client)
-        self.assertEqual(service.fallback_model, "amalia")
-        # o LLM principal fica como estava
-        self.assertEqual(settings.llm_model_resolved, "amalia")
+    def test_the_preprocessing_is_done_by_the_main_model(self) -> None:
+        # não há segundo modelo: o serviço do pré-processamento é o da AMÁLIA
+        self.assertIs(get_preprocess_llm_service(), get_llm_service())
+        self.assertFalse(any(name.startswith("CHAT_PREPROCESS_LLM") for name in Settings.model_fields))
+
+    def test_the_prompt_asks_first_what_is_asked_for(self) -> None:
+        prompt = build_card_preselection_prompt(cards_context="[doc_1] Título: Custódia", user_message=" Fala-me da Custódia de Belém. ")
+        self.assertIsInstance(prompt, SplitPrompt)
+        # a instrução vai na mensagem de sistema; os cartões e o pedido na do utilizador
+        self.assertIn('"pede": "uma peça concreta" ou "várias peças", "cartoes": ["doc_N", ...]}', prompt.system)
+        self.assertNotIn("Custódia", prompt.system)
+        self.assertTrue(prompt.user.startswith("CARTÕES:\n[doc_1] Título: Custódia\n\nPEDIDO DO VISITANTE: «Fala-me da Custódia de Belém.»"))
+        self.assertIn("You do not answer the visitor.", build_card_preselection_prompt(cards_context="x", user_message="y", language="en").system)
