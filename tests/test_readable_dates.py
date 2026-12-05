@@ -1,4 +1,4 @@
-"""A data das fichas por extenso nos cartões e nos prompts (CHAT_READABLE_DATES).
+"""A data das fichas por extenso nos cartões e nos prompts.
 
 O export do RAIZ escreve os séculos como números («16», «18–19», «-5»); era
 esse texto que aparecia no cartão e que os modelos liam.
@@ -71,35 +71,28 @@ class TestInTheService(unittest.TestCase):
     DOC = {"title": "Píxide", "inventory_number": "940 Our", "category": "Ourivesaria", "date_or_period": "16",
            "start_year": 1501, "end_year": 1600}
 
-    def test_off_by_default(self) -> None:
-        self.assertFalse(Settings(_env_file=None).CHAT_READABLE_DATES)
-        self.assertEqual(_service()._catalogue_date_text(self.DOC), "16")
-        self.assertIn("Data: 16", _service()._format_docs_compact(docs=[self.DOC]))
-
-    def test_on_the_prompt_reads_the_century(self) -> None:
-        on = _service(CHAT_READABLE_DATES=True)
+    def test_the_prompt_reads_the_century(self) -> None:
+        on = _service()
         self.assertEqual(on._catalogue_date_text(self.DOC), "século XVI")
         compact = on._format_docs_compact(docs=[self.DOC])
         self.assertIn("Data: século XVI", compact)
         self.assertNotIn("Data: 16", compact)
 
-    def test_on_a_card_already_converted_stays(self) -> None:
+    def test_a_card_already_converted_stays(self) -> None:
         # os cartões da resposta voltam a passar pelo prompt da escolha e da resposta
-        on = _service(CHAT_READABLE_DATES=True)
+        on = _service()
         card = dict(self.DOC, date_or_period="século XVI")
         self.assertIn("Data: século XVI", on._format_docs_compact(docs=[card]))
 
-    def test_on_a_record_without_a_date_still_says_so(self) -> None:
-        on = _service(CHAT_READABLE_DATES=True)
+    def test_a_record_without_a_date_still_says_so(self) -> None:
+        on = _service()
         self.assertIn("Data: não indicada", on._format_docs_compact(docs=[{"title": "Cálice", "inventory_number": "1 Our"}]))
 
-    def test_on_the_related_item_reads_the_century(self) -> None:
+    def test_the_related_item_reads_the_century(self) -> None:
         art = {"artifact_id": "a1", "inventory_number": "940 Our", "title": "Píxide", "date_or_period": "-5",
                "start_year": -500, "end_year": -401}
-        on = _service(CHAT_READABLE_DATES=True)._build_related_item(art, navigation_lookup={}, images_by_artifact={"a1": []})
-        off = _service()._build_related_item(art, navigation_lookup={}, images_by_artifact={"a1": []})
+        on = _service()._build_related_item(art, navigation_lookup={}, images_by_artifact={"a1": []})
         self.assertEqual(on.date_or_period, "século V a.C.")
-        self.assertEqual(off.date_or_period, "-5")
 
 
 if __name__ == "__main__":
