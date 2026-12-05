@@ -69,7 +69,7 @@ _LAY_VOCABULARY_PATH = Path(__file__).resolve().parents[1] / "config" / "lay_voc
 
 @lru_cache(maxsize=1)
 def _load_lay_vocabulary_rules() -> tuple[dict[str, Any], ...]:
-    """Regras leigo -> catálogo (CHAT_LAY_VOCABULARY_EXPANSION); ver o JSON."""
+    """Regras leigo -> catálogo; ver o JSON."""
     try:
         payload = json.loads(_LAY_VOCABULARY_PATH.read_text(encoding="utf-8"))
     except Exception:
@@ -926,12 +926,7 @@ class OpenSearchGateway:
         query_text: str,
         lexical_query: str | None,
     ) -> list[dict[str, Any]]:
-        """Regras leigo -> catálogo que disparam para este pedido e museu.
-
-        Desligado (CHAT_LAY_VOCABULARY_EXPANSION=false) devolve sempre [].
-        """
-        if not getattr(self.settings, "CHAT_LAY_VOCABULARY_EXPANSION", False):
-            return []
+        """Regras leigo -> catálogo que disparam para este pedido e museu."""
         tokens = _boost_tokens(f"{query_text or ''} {lexical_query or ''}")
         if not tokens:
             return []

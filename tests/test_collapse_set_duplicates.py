@@ -171,7 +171,7 @@ class _Embedder:
 
 def _retrieval_service(**flags) -> ChatService:
     service = _service(CHAT_ENABLE_LLM_LEXICAL_QUERY=False, CHAT_USE_QUERY_EMBEDDINGS=True, CHAT_RETRIEVAL_TOP_K=8,
-                       CHAT_RETRIEVAL_RESULTS_PAGE_SIZE=8, CHAT_ENABLE_RERANKING=False, CHAT_LAY_VOCABULARY_EXPANSION=False,
+                       CHAT_RETRIEVAL_RESULTS_PAGE_SIZE=8, CHAT_ENABLE_RERANKING=False,
                        **flags)
     service.opensearch_gateway = _Gateway()
     service.embedding_provider = _Embedder()

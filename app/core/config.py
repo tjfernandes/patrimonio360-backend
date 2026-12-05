@@ -25,12 +25,11 @@ class Settings(BaseSettings):
     CHAT_SERIALIZE_CONVERSATIONS: bool = False
     QUERY_LOG_COMPACT_VECTORS: bool = False
     # Quick wins pós-submissão (branch feature/post-submission-quick-wins).
-    # Todos opt-in; desligados reproduzem byte a byte o comportamento do estudo.
-    CHAT_DETERMINISTIC_SMALLTALK: bool = False      # saudação pura sem router nem LLM
-    CHAT_TEMPLATE_RESULTS_PAGE_REPLY: bool = False  # «ver mais» sem chamada LLM
+    # Os que ainda são flag; desligados reproduzem o comportamento do estudo.
+    # (A saudação sem LLM, o «ver mais» por template e a gramática dos números
+    # de inventário já são comportamento fixo.)
     CHAT_STREAM_FINAL_ANSWER: bool = False          # tokens da resposta final por SSE
     CHAT_COMPACT_ANSWER_CONTEXT: bool = False       # cartões compactos + prompt final PT v2
-    CHAT_INVENTORY_GRAMMAR_V2: bool = False         # «793 Mob MNSR» reconhecido como inventário
     # off | log — verifica títulos/inventários citados | repair — log + repõe
     # inventários abreviados que correspondem a um único cartão («71 CMP/MNSR»)
     CHAT_GROUNDING_CHECK: str = "off"
@@ -466,13 +465,8 @@ class Settings(BaseSettings):
             )
         return value
 
-    # Vocabulário leigo -> catálogo (app/config/lay_vocabulary.json): frases do
-    # catálogo como alternativa no ramo lexical. Desligado = query histórica.
-    CHAT_LAY_VOCABULARY_EXPANSION: bool = False
     IMAGE_ASSET_ROOT: str | None = None
     # Miniaturas `?w=` em /chat/images (ver app/services/image_thumbnails.py).
-    # Desligado: ignora `w` e serve sempre o original, sem Cache-Control.
-    CHAT_IMAGE_THUMBNAILS: bool = False
     IMAGE_THUMBNAIL_CACHE_DIR: str | None = None
     CHAT_IMAGE_CACHE_MAX_AGE_SECONDS: int = 86400
     POI_TOURS_DIR: str | None = None

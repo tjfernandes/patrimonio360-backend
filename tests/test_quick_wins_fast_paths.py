@@ -71,14 +71,9 @@ def _request(message: str, **kwargs) -> ChatMessageRequest:
 
 
 class TestSmalltalkFastPath(unittest.TestCase):
-    def test_flag_off_keeps_router_call(self) -> None:
-        service = _service(_settings(CHAT_DETERMINISTIC_SMALLTALK=False))
-        with self.assertRaises(_RouterCalled):
-            asyncio.run(service.handle_message(_request("Olá")))
-
     def test_pure_greeting_skips_llm_and_logs_event(self) -> None:
         llm, logger = _FailingLLM(), _CapturingLogger()
-        service = _service(_settings(CHAT_DETERMINISTIC_SMALLTALK=True), llm=llm, logger=logger)
+        service = _service(_settings(), llm=llm, logger=logger)
         statuses: list[str] = []
 
         async def status_cb(event):
@@ -99,14 +94,14 @@ class TestSmalltalkFastPath(unittest.TestCase):
         self.assertTrue(statuses)
 
     def test_greeting_reply_follows_language(self) -> None:
-        service = _service(_settings(CHAT_DETERMINISTIC_SMALLTALK=True))
+        service = _service(_settings())
         pt = asyncio.run(service.handle_message(_request("Olá", language="pt")))
         en = asyncio.run(service.handle_message(_request("Hello", language="en")))
         self.assertIn("Olá", pt.reply)
         self.assertIn("Hello", en.reply)
 
     def test_fast_path_updates_session_history(self) -> None:
-        service = _service(_settings(CHAT_DETERMINISTIC_SMALLTALK=True))
+        service = _service(_settings())
         response = asyncio.run(service.handle_message(_request("Olá", conversation_id="c1")))
         state = service.session_store.get("c1")
         self.assertIsNotNone(state)
@@ -116,13 +111,13 @@ class TestSmalltalkFastPath(unittest.TestCase):
         self.assertIn("intent=fallback", state.rolling_summary)
 
     def test_composed_greeting_still_goes_to_router(self) -> None:
-        service = _service(_settings(CHAT_DETERMINISTIC_SMALLTALK=True))
+        service = _service(_settings())
         for text in ["Olá, encontra vestidos", "bom dia, há azulejos azuis?", "olá quero ver esculturas"]:
             with self.assertRaises(_RouterCalled, msg=text):
                 asyncio.run(service.handle_message(_request(text)))
 
     def test_json_format_request_is_not_short_circuited(self) -> None:
-        service = _service(_settings(CHAT_DETERMINISTIC_SMALLTALK=True))
+        service = _service(_settings())
         with self.assertRaises(_RouterCalled):
             asyncio.run(service.handle_message(
                 _request("Olá", response_format=ResponseFormatObject(type="json_object"))
@@ -133,20 +128,9 @@ class TestResultsPageTemplate(unittest.TestCase):
     def _docs(self, n: int) -> list[dict]:
         return [{"artifact_id": f"a{i}", "title": f"Peça {i}", "inventory_number": f"MNT {i}"} for i in range(n)]
 
-    def test_flag_off_calls_llm(self) -> None:
+    def test_returns_template_without_llm(self) -> None:
         llm = _FailingLLM()
-        service = _service(_settings(CHAT_TEMPLATE_RESULTS_PAGE_REPLY=False), llm=llm)
-        payload = ChatResultsPageRequest(conversation_id="c", museum_slug="mnt", language="pt", results_page=2)
-        reply = asyncio.run(service._generate_results_page_reply(
-            payload=payload, request={"museum_slug": "mnt"}, docs=self._docs(3),
-            artifact_results=[], page=2, total=11,
-        ))
-        self.assertEqual(llm.calls, 1)
-        self.assertTrue(reply)  # fallback traduzido quando o LLM falha
-
-    def test_flag_on_returns_template_without_llm(self) -> None:
-        llm = _FailingLLM()
-        service = _service(_settings(CHAT_TEMPLATE_RESULTS_PAGE_REPLY=True), llm=llm)
+        service = _service(_settings(), llm=llm)
         payload = ChatResultsPageRequest(conversation_id="c", museum_slug="mnt", language="pt", results_page=2)
         reply = asyncio.run(service._generate_results_page_reply(
             payload=payload, request={"museum_slug": "mnt"}, docs=self._docs(3),
@@ -317,7 +301,7 @@ class TestInventoryExactNarrowing(unittest.TestCase):
                 {"artifact_id": "a3", "inventory_number": "770 Mob MNSR", "title": "Arca"}]
 
     def test_v2_keeps_only_exact_matches(self) -> None:
-        service = _service(_settings(CHAT_INVENTORY_GRAMMAR_V2=True))
+        service = _service(_settings())
         service.opensearch_gateway = self._Gateway(self._docs())
         result = asyncio.run(service._retrieve_inventory_context(
             museum_slug="mnsr", museum_id="mnsr", raw_query="esta mesa 793 Mob MNSR, está em que lugar do museu?"))
@@ -327,13 +311,6 @@ class TestInventoryExactNarrowing(unittest.TestCase):
         self.assertEqual(total, 1)
         self.assertEqual(request["inventory_candidates"][0], "793 mob mnsr")
 
-    def test_flag_off_keeps_all_candidates(self) -> None:
-        service = _service(_settings(CHAT_INVENTORY_GRAMMAR_V2=False))
-        service.opensearch_gateway = self._Gateway(self._docs())
-        result = asyncio.run(service._retrieve_inventory_context(
-            museum_slug="mnsr", museum_id="mnsr", raw_query="MNSR 793 Mob"))
-        self.assertIsNotNone(result)
-        self.assertEqual(len(result[2]), 3)
 
 
 class TestDeterministicRouter(unittest.TestCase):

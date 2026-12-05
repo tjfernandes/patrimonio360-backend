@@ -503,7 +503,7 @@ _INVENTORY_PREFIXES: tuple[str, ...] = (
     "mnt",
 )
 
-# Quick win SRCH-04/LLM-01 (CHAT_INVENTORY_GRAMMAR_V2): gramática dos números
+# Quick win SRCH-04/LLM-01: gramática dos números
 # de inventário reais, levantada do export congelado (benchmark_dataset/data/
 # corpus/artifacts.jsonl, 2026-09-15):
 #   MNSR  «793 Mob MNSR», «255 Cer CMP/ MNSR», «1 Pin CMP (DHL)/ MNSR», «91/ 51 Pin MNSR»
@@ -1944,72 +1944,6 @@ class ChatService:
 
         raise last_error
 
-    def _results_page_query_text(self, request: dict[str, Any]) -> str:
-        for key in ("query_text", "lexical_query", "original_query", "user_message"):
-            value = str(request.get(key) or "").strip()
-            if value:
-                return value
-        plan = request.get("plan")
-        if isinstance(plan, dict):
-            for key in ("query_text", "semantic_query"):
-                value = str(plan.get(key) or "").strip()
-                if value:
-                    return value
-        kind = str(request.get("kind") or "").strip()
-        return kind
-
-    def _build_results_page_reply_prompt(
-        self,
-        *,
-        museum_slug: str,
-        language: str | None,
-        query_text: str,
-        page: int,
-        total: int,
-        docs_context: str,
-    ) -> str:
-        resolved_language = normalize_language(language)
-        if resolved_language == "en":
-            return "\n".join(
-                [
-                    "You are a virtual assistant for a 360 museum tour.",
-                    "Final answer language: English.",
-                    "The user clicked a UI control to view the next page of search results.",
-                    "Write a concise answer about ONLY the visible results in current_page_results.",
-                    "Do not summarize, reuse, or mention previous result pages.",
-                    "Do not use conversation history as a source of facts.",
-                    "Never expose artifact_id or internal doc markers such as [doc_1].",
-                    "When referring to an object, prefer its title and optionally inventory reference.",
-                    "If using an ordered list, use consecutive markers (1., 2., 3.) without blank lines between items.",
-                    f"museum_slug: {museum_slug}",
-                    f"search_query: {query_text or 'unknown'}",
-                    f"results_page: {page}",
-                    f"reported_total: {total}",
-                    "current_page_results:",
-                    docs_context,
-                ]
-            )
-
-        return "\n".join(
-            [
-                "Es um assistente virtual para uma visita 360 ao museu.",
-                "Idioma final da resposta: portugues.",
-                "O utilizador clicou num controlo de UI para ver a proxima pagina de resultados.",
-                "Escreve uma resposta curta sobre APENAS os resultados visiveis em current_page_results.",
-                "Nao resumas, reutilizes ou menciones paginas de resultados anteriores.",
-                "Nao uses historico da conversa como fonte de factos.",
-                "Nunca exponhas artifact_id nem marcadores internos como [doc_1].",
-                "Ao referires um objeto, privilegia o titulo e opcionalmente a referencia de inventario.",
-                "Se usares lista numerada, usa marcadores consecutivos (1., 2., 3.) sem linhas em branco entre itens.",
-                f"museum_slug: {museum_slug}",
-                f"search_query: {query_text or 'desconhecida'}",
-                f"results_page: {page}",
-                f"reported_total: {total}",
-                "current_page_results:",
-                docs_context,
-            ]
-        )
-
     async def _generate_results_page_reply(
         self,
         *,
@@ -2034,43 +1968,15 @@ class ChatService:
         if not docs_context:
             return translate("message.results_page_fallback", language)
 
-        # Quick win LLM-01: «ver mais resultados» é um clique de UI; uma frase
-        # de template substitui a chamada LLM (os cartões carregam a informação).
-        if self.settings.CHAT_TEMPLATE_RESULTS_PAGE_REPLY:
-            return translate(
-                "message.results_page_template",
-                language,
-                page=max(int(page), 1),
-                count=len(docs_for_prompt),
-                total=max(int(total), len(docs_for_prompt)),
-            )
-
-        prompt = self._build_results_page_reply_prompt(
-            museum_slug=self._request_museum_slug(payload, request),
-            language=language,
-            query_text=self._results_page_query_text(request),
-            page=page,
-            total=total,
-            docs_context=docs_context,
+        # «Ver mais resultados» é um clique de UI: uma frase de template, sem
+        # chamada ao LLM (os cartões carregam a informação).
+        return translate(
+            "message.results_page_template",
+            language,
+            page=max(int(page), 1),
+            count=len(docs_for_prompt),
+            total=max(int(total), len(docs_for_prompt)),
         )
-        try:
-            llm_response = await self.llm_service.generate(
-                step="resposta_da_pagina_de_resultados",
-                message=prompt,
-                response_format=ResponseFormatObject(type="text"),
-                system_prompt=self._final_system_prompt(None, language),
-                model_override=None,
-            )
-            reply = self._sanitize_assistant_reply(
-                str(getattr(llm_response, "text", "") or ""),
-                docs=docs_for_prompt,
-                language=language,
-            )
-            if reply:
-                return reply
-        except Exception as exc:
-            pass
-        return translate("message.results_page_fallback", language)
 
     async def _materialize_text_results_page(
         self,
@@ -5727,11 +5633,7 @@ class ChatService:
             if analytics is not None:
                 return await self._answer_catalogue_analytics_fast_path(analytics=analytics, **tour_kwargs)
 
-        if (
-            self.settings.CHAT_DETERMINISTIC_SMALLTALK
-            and requested_format.type == "text"
-            and self._is_obvious_greeting_or_smalltalk(payload.message)
-        ):
+        if requested_format.type == "text" and self._is_obvious_greeting_or_smalltalk(payload.message):
             return await self._answer_smalltalk_fast_path(
                 payload=payload,
                 state=state,
@@ -6523,12 +6425,8 @@ class ChatService:
             if retrieval_kind_for_log in {"selected_artifact", "anchored_similarity"}
             else ("hybrid_text" if router_decision.get("mode") == "rag" else "none")
         )
-        if (
-            retrieval_kind_for_log == "inventory"
-            and bool(getattr(self.settings, "CHAT_INVENTORY_GRAMMAR_V2", False))
-        ):
-            # Só com o flag ligado: o rótulo histórico (hybrid_text) mantém-se
-            # nos logs do estudo; o fast-path passa a ser distinguível.
+        if retrieval_kind_for_log == "inventory":
+            # o fast-path de inventário distingue-se nos registos (nos do estudo era hybrid_text)
             retrieval_mode_for_log = "inventory_lookup"
         retrieved_source_for_log = (
             retrieval_kind_for_log
@@ -9945,7 +9843,7 @@ class ChatService:
 
     def _extract_structured_inventory_candidates(self, folded: str) -> list[str]:
         """Candidatos canónicos a partir da gramática real dos inventários
-        (quick win CHAT_INVENTORY_GRAMMAR_V2). Devolve as formas que batem no
+        (quick win SRCH-04). Devolve as formas que batem no
         `term` exato de `inventory_number` (normalizador lowercase+ascii) e,
         quando há sigla de coleção, também a forma com «cmp/ mnsr».
         """
@@ -9987,14 +9885,13 @@ class ChatService:
         candidates: list[str] = []
         seen: set[str] = set()
 
-        if bool(getattr(self.settings, "CHAT_INVENTORY_GRAMMAR_V2", False)):
-            # Formas canónicas primeiro: são as que batem no term exato; o
-            # resto da função continua a correr e acrescenta as variantes
-            # históricas (superconjunto quando ligado, idêntico quando desligado).
-            for candidate in self._extract_structured_inventory_candidates(folded):
-                if candidate not in seen:
-                    seen.add(candidate)
-                    candidates.append(candidate)
+        # Formas canónicas primeiro: são as que batem no term exato; o
+        # resto da função continua a correr e acrescenta as variantes
+        # históricas.
+        for candidate in self._extract_structured_inventory_candidates(folded):
+            if candidate not in seen:
+                seen.add(candidate)
+                candidates.append(candidate)
 
         for index, token in enumerate(tokens):
             if token in prefix_set and index + 1 < len(tokens):
@@ -10143,18 +10040,17 @@ class ChatService:
         if not docs:
             return None
 
-        if bool(getattr(self.settings, "CHAT_INVENTORY_GRAMMAR_V2", False)):
-            # Com uma referência exata na pergunta, mostrar só as fichas cujo
-            # inventário coincide com um candidato: a lista de 5 «parecidos»
-            # (793 Cer, 406 Mob, ...) levava o LLM a descrever a peça errada
-            # (medido 2026-09-15: «o cartão confirma apenas a arca 770 Mob»).
-            wanted = {re.sub(r"[^a-z0-9]+", "", self._fold_query_text(c)) for c in inventory_candidates}
-            exact = [
-                doc for doc in docs
-                if re.sub(r"[^a-z0-9]+", "", self._fold_query_text(str(doc.get("inventory_number") or ""))) in wanted
-            ]
-            if exact:
-                docs = exact
+        # Com uma referência exata na pergunta, mostrar só as fichas cujo
+        # inventário coincide com um candidato: a lista de 5 «parecidos»
+        # (793 Cer, 406 Mob, ...) levava o LLM a descrever a peça errada
+        # (medido 2026-09-15: «o cartão confirma apenas a arca 770 Mob»).
+        wanted = {re.sub(r"[^a-z0-9]+", "", self._fold_query_text(c)) for c in inventory_candidates}
+        exact = [
+            doc for doc in docs
+            if re.sub(r"[^a-z0-9]+", "", self._fold_query_text(str(doc.get("inventory_number") or ""))) in wanted
+        ]
+        if exact:
+            docs = exact
 
         docs_for_context = docs[:top_k]
         context = self._format_docs_for_prompt(docs=docs_for_context, top_k=top_k)
@@ -10192,12 +10088,12 @@ class ChatService:
         )
         if overview_result is not None:
             return overview_result
-        # Com CHAT_INVENTORY_GRAMMAR_V2 o número de inventário é lido na
+        # O número de inventário é lido na
         # MENSAGEM ORIGINAL: a query contextual já vem sem o código do museu
         # («793 Mob MNSR» -> «793 Mob», por _strip_unrequested_museum_terms),
         # o que impedia o fast-path de inventário (medido em 2026-09-15).
         inventory_source = raw_query
-        if bool(getattr(self.settings, "CHAT_INVENTORY_GRAMMAR_V2", False)) and (inventory_query or "").strip():
+        if (inventory_query or "").strip():
             inventory_source = str(inventory_query).strip()
         inventory_result = await self._retrieve_inventory_context(
             museum_slug=museum_slug,

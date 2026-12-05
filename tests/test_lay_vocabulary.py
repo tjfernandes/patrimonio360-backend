@@ -1,4 +1,4 @@
-"""Vocabulário leigo -> catálogo (CHAT_LAY_VOCABULARY_EXPANSION).
+"""Vocabulário leigo -> catálogo.
 
     python -m unittest tests.test_lay_vocabulary
 """
@@ -22,9 +22,8 @@ from app.services.opensearch_client import (  # noqa: E402
 )
 
 
-def _gateway(enabled: bool) -> OpenSearchGateway:
-    return OpenSearchGateway(Settings(_env_file=None, CHAT_LAY_VOCABULARY_EXPANSION=enabled,
-                                      QUERY_LOG_ENABLED=False, BACKEND_LOG_ENABLED=False))
+def _gateway() -> OpenSearchGateway:
+    return OpenSearchGateway(Settings(_env_file=None, QUERY_LOG_ENABLED=False, BACKEND_LOG_ENABLED=False))
 
 
 def _rule_ids(gateway: OpenSearchGateway, museum: str, text: str) -> list[str]:
@@ -70,7 +69,7 @@ class TestRulesFile(unittest.TestCase):
 
 class TestMatching(unittest.TestCase):
     def test_real_study_queries_trigger_expected_rules(self) -> None:
-        gateway = _gateway(True)
+        gateway = _gateway()
         self.assertEqual(_rule_ids(gateway, "mnsr", "consegues encontrar-me um túmulo de pedra com gravuras de pessoas na lateral"),
                          ["mnsr-sarcofago"])
         self.assertEqual(_rule_ids(gateway, "mnsr", "estou à procura de um caixão em pedra com imagens humanas esculpidas"),
@@ -79,7 +78,7 @@ class TestMatching(unittest.TestCase):
                          ["mnsr-gomil-e-bacia"])
 
     def test_directional_and_conservative(self) -> None:
-        gateway = _gateway(True)
+        gateway = _gateway()
         # Sem «pedra» o túmulo pode ser a pintura «Deposição no túmulo».
         self.assertEqual(_rule_ids(gateway, "mnsr", "quadros com um túmulo"), [])
         # Prato não é bacia: «jarro e prato» é outra peça do catálogo.
@@ -89,38 +88,37 @@ class TestMatching(unittest.TestCase):
         self.assertEqual(_rule_ids(gateway, "mnt", "túmulo de pedra"), [])
         self.assertEqual(_rule_ids(gateway, "mnsr", "tumulos de PEDRA"), ["mnsr-sarcofago"])
 
-    def test_flag_off_never_matches(self) -> None:
-        self.assertEqual(_rule_ids(_gateway(False), "mnsr", "túmulo de pedra"), [])
-
 
 class TestQueryBody(unittest.TestCase):
     def test_expansion_adds_phrase_clauses_to_lexical_branch_only(self) -> None:
         text = "túmulo de pedra com figuras"
-        off = _body(_gateway(False), "mnsr", text)
-        on = _body(_gateway(True), "mnsr", text)
-        off_should, on_should = _lexical_should(off), _lexical_should(on)
-        self.assertEqual(on_should[: len(off_should)], off_should)
-        added = on_should[len(off_should):]
+        on = _body(_gateway(), "mnsr", text)
+        should = _lexical_should(on)
+        # as cláusulas do pedido ficam primeiro, como numa pesquisa sem regra; as da regra vêm a seguir
+        plain = _lexical_should(_body(_gateway(), "mnt", text))
+        self.assertEqual(should[: len(plain)], plain)
+        self.assertTrue(all(c["multi_match"]["query"] == text for c in plain))
+        added = should[len(plain):]
         self.assertEqual([c["multi_match"]["query"] for c in added], ["sarcófago", "arca tumular"])
         for clause in added:
             self.assertEqual(clause["multi_match"]["type"], "phrase")
             self.assertEqual(clause["multi_match"]["fields"], NO_STEM_PHRASE_FIELDS)
             self.assertLess(clause["multi_match"]["boost"], 4)  # abaixo da phrase da query original
-        # O ramo denso não muda.
-        self.assertEqual(json.dumps(off["query"]["hybrid"]["queries"][0], sort_keys=True),
-                         json.dumps(on["query"]["hybrid"]["queries"][0], sort_keys=True))
+        # O ramo denso não leva a expansão.
+        self.assertNotIn("sarcófago", json.dumps(on["query"]["hybrid"]["queries"][0], ensure_ascii=False))
 
-    def test_no_rule_keeps_body_identical(self) -> None:
+    def test_no_rule_adds_no_clause(self) -> None:
         text = "vestidos de noiva"
-        self.assertEqual(_body(_gateway(False), "mnt", text), _body(_gateway(True), "mnt", text))
+        should = _lexical_should(_body(_gateway(), "mnt", text))
+        self.assertTrue(should)
+        self.assertTrue(all(c["multi_match"]["query"] == text for c in should))
 
 
 class TestLogTrace(unittest.TestCase):
     def test_chat_service_reports_applied_rules(self) -> None:
         service = object.__new__(ChatService)
-        service.settings = Settings(_env_file=None, CHAT_LAY_VOCABULARY_EXPANSION=True,
-                                    QUERY_LOG_ENABLED=False, BACKEND_LOG_ENABLED=False)
-        service.opensearch_gateway = _gateway(True)
+        service.settings = Settings(_env_file=None, QUERY_LOG_ENABLED=False, BACKEND_LOG_ENABLED=False)
+        service.opensearch_gateway = _gateway()
         trace = service._matched_lay_vocabulary_for_log(museum_slug="mnsr", museum_id="mnsr",
                                                          query_text="caixão em pedra", lexical_query=None)
         self.assertEqual([(t["group"], t["rule"]) for t in trace], [("lay_vocabulary", "mnsr-sarcofago")])

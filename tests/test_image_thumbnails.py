@@ -1,4 +1,4 @@
-"""Miniaturas `?w=` em /api/v1/chat/images (CHAT_IMAGE_THUMBNAILS).
+"""Miniaturas `?w=` em /api/v1/chat/images.
 
     python -m unittest tests.test_image_thumbnails
 """
@@ -104,19 +104,19 @@ class TestImageRoute(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def _settings(self, enabled: bool) -> Settings:
+    def _settings(self) -> Settings:
         return Settings(
-            _env_file=None, IMAGE_ASSET_ROOT=str(self.images), CHAT_IMAGE_THUMBNAILS=enabled,
+            _env_file=None, IMAGE_ASSET_ROOT=str(self.images),
             IMAGE_THUMBNAIL_CACHE_DIR=str(self.cache), QUERY_LOG_ENABLED=False, BACKEND_LOG_ENABLED=False,
         )
 
-    def _get(self, enabled: bool, url: str):
-        with mock.patch.object(chat_routes, "get_settings", return_value=self._settings(enabled)):
+    def _get(self, url: str):
+        with mock.patch.object(chat_routes, "get_settings", return_value=self._settings()):
             return self.client.get(url)
 
-    def test_flag_on_serves_thumbnail_with_cache_header(self) -> None:
-        original = self._get(True, "/api/v1/chat/images/mnt/big.jpg")
-        thumb = self._get(True, "/api/v1/chat/images/mnt/big.jpg?w=480&retry=1")
+    def test_serves_thumbnail_with_cache_header(self) -> None:
+        original = self._get("/api/v1/chat/images/mnt/big.jpg")
+        thumb = self._get("/api/v1/chat/images/mnt/big.jpg?w=480&retry=1")
         self.assertEqual(thumb.status_code, 200)
         self.assertEqual(thumb.headers["content-type"], "image/jpeg")
         self.assertIn("max-age=86400", thumb.headers.get("cache-control", ""))
@@ -124,16 +124,15 @@ class TestImageRoute(unittest.TestCase):
         with Image.open(self.cache.rglob("*.jpg").__next__()) as image:
             self.assertEqual(image.width, 480)
 
-    def test_flag_off_ignores_width(self) -> None:
-        original = self._get(False, "/api/v1/chat/images/mnt/big.jpg")
-        with_w = self._get(False, "/api/v1/chat/images/mnt/big.jpg?w=480")
-        self.assertEqual(with_w.status_code, 200)
-        self.assertEqual(with_w.content, original.content)
-        self.assertNotIn("cache-control", with_w.headers)
+    def test_without_a_width_serves_the_original_with_cache_header(self) -> None:
+        original = self._get("/api/v1/chat/images/mnt/big.jpg")
+        self.assertEqual(original.status_code, 200)
+        self.assertEqual(original.content, (self.images / "mnt" / "big.jpg").read_bytes())
+        self.assertIn("max-age=86400", original.headers.get("cache-control", ""))
         self.assertFalse(self.cache.exists())
 
     def test_path_traversal_still_rejected(self) -> None:
-        response = self._get(True, "/api/v1/chat/images/..%2F..%2Fetc%2Fpasswd?w=160")
+        response = self._get("/api/v1/chat/images/..%2F..%2Fetc%2Fpasswd?w=160")
         self.assertIn(response.status_code, {400, 404})
 
 

@@ -714,23 +714,21 @@ async def get_chat_image_asset(
     elif suffix == ".webp":
         media_type = "image/webp"
 
-    headers: dict[str, str] | None = None
-    if settings.CHAT_IMAGE_THUMBNAILS:
-        headers = {"Cache-Control": f"public, max-age={max(int(settings.CHAT_IMAGE_CACHE_MAX_AGE_SECONDS), 0)}"}
-        width = snap_thumbnail_width(w)
-        if width is not None:
-            try:
-                thumbnail = await asyncio.to_thread(
-                    ensure_thumbnail, Path(target), width, settings.image_thumbnail_cache_dir_resolved
-                )
-            except Exception as exc:  # imagem corrompida, disco cheio: serve o original
-                log_event(
-                    logger, logging.WARNING, "chat.image_asset.thumbnail_error",
-                    image_ref=raw_ref, width=width, error=str(exc),
-                )
-                thumbnail = None
-            if thumbnail is not None:
-                return FileResponse(path=thumbnail, media_type="image/jpeg", headers=headers)
+    headers = {"Cache-Control": f"public, max-age={max(int(settings.CHAT_IMAGE_CACHE_MAX_AGE_SECONDS), 0)}"}
+    width = snap_thumbnail_width(w)
+    if width is not None:
+        try:
+            thumbnail = await asyncio.to_thread(
+                ensure_thumbnail, Path(target), width, settings.image_thumbnail_cache_dir_resolved
+            )
+        except Exception as exc:  # imagem corrompida, disco cheio: serve o original
+            log_event(
+                logger, logging.WARNING, "chat.image_asset.thumbnail_error",
+                image_ref=raw_ref, width=width, error=str(exc),
+            )
+            thumbnail = None
+        if thumbnail is not None:
+            return FileResponse(path=thumbnail, media_type="image/jpeg", headers=headers)
 
     log_event(logger, logging.INFO, "chat.image_asset.serve", image_ref=raw_ref, path=target)
     return FileResponse(path=Path(target), media_type=media_type, headers=headers)
