@@ -1,4 +1,4 @@
-"""O nome de cada peça a negrito na lista da resposta (CHAT_ANSWER_BOLD_NAMES):
+"""O nome de cada peça a negrito na lista da resposta:
 o título, ou o n.º de inventário quando a ficha não tem título
 (docs/lista-da-resposta.md).
 
@@ -17,29 +17,20 @@ MORE = [*CARDS, _card("d", "1 Mov", "Caixa", "Caixa de teca."), _card("e", "1 Pi
 
 
 class TestThePromptStaysAsMeasured(_Base):
-    def test_off_by_default(self) -> None:
-        self.assertFalse(Settings(_env_file=None).CHAT_ANSWER_BOLD_NAMES)
-
     def test_started_lines_have_no_bold(self) -> None:
         # o prompt é o que foi medido; o negrito é do serviço e não depende de a AMÁLIA o copiar
         self.assertEqual(answer_list_plan(CONTEXT, "pt").split("\n")[1:],
                          ["1. Fé –", "2. São Jerónimo (1 Pint) –", "3. São Jerónimo (2 Pint) –", "4. 584 Esc –"])
-        service = self._service(self._settings(CHAT_ANSWER_ALL_CARDS=True, CHAT_ANSWER_LIST_PLAN=True, CHAT_ANSWER_BOLD_NAMES=True,
-                                               CHAT_COMPACT_ANSWER_CONTEXT=True))
         prompt = build_final_answer_prompt_v2(
             museum_name="MNAA", intent="search", mode="rag", rolling_summary="", filters_state={}, user_message="estátuas",
-            rewritten_query="estátuas", retrieval_context=CONTEXT, all_cards=True,
-            list_plan=service.settings.CHAT_ANSWER_LIST_PLAN)
+            rewritten_query="estátuas", retrieval_context=CONTEXT)
         self.assertTrue(has_answer_list_plan(prompt))
         self.assertNotIn("**", prompt)
 
 
 class TestBoldInTheAnswer(_Base):
     def _service_with(self, **flags):
-        base = dict(CHAT_ANSWER_ALL_CARDS=True, CHAT_UNTITLED_CARD_BY_INVENTORY=True, CHAT_ANSWER_LIST_PLAN=True,
-                    CHAT_MISSING_CARDS_IN_LIST=True, CHAT_ANSWER_BOLD_NAMES=True)
-        base.update(flags)
-        return self._service(self._settings(**base))
+        return self._service(self._settings(**flags))
 
     def test_planned_list_has_every_name_in_bold(self) -> None:
         wrote = ("Aqui estão as peças:\n1. Fé – Modelo em barro.\n2. **Caridade** – Grupo escultórico.\n"
@@ -54,11 +45,6 @@ class TestBoldInTheAnswer(_Base):
             "5. **São Jerónimo** (1 Pint) – Pintura.",                   # o n.º fica fora do negrito
             "6. **São Jerónimo** (2 Pint)",                              # sem descrição na ficha
         ])
-
-    def test_flag_off_the_planned_list_is_as_before(self) -> None:
-        wrote = "Aqui estão:\n1. Fé – Modelo em barro.\n2. Caridade – Grupo."
-        text = self._service_with(CHAT_ANSWER_BOLD_NAMES=False)._mention_every_card(wrote, CARDS, language="pt", list_planned=True)
-        self.assertNotIn("**", text)
 
     def test_a_list_she_wrote_without_the_plan_gets_the_bold_too(self) -> None:
         service = self._service_with()
@@ -85,18 +71,30 @@ class TestBoldInTheAnswer(_Base):
             with self.subTest(body=body):
                 self.assertEqual(service._bold_item_name(body, CARDS), expected)
 
-    def test_text_without_a_list_or_without_the_flag_is_untouched(self) -> None:
+    def test_text_without_a_list_is_untouched(self) -> None:
         prose = "A Fé é um modelo em barro. A Caridade é um grupo."
         self.assertEqual(self._service_with()._bold_names_in_list(prose, CARDS), prose)
-        listed = "Há:\n1. Fé – modelo."
-        self.assertEqual(self._service_with(CHAT_ANSWER_BOLD_NAMES=False)._bold_names_in_list(listed, CARDS), listed)
         self.assertEqual(self._service_with()._bold_names_in_list("", CARDS), "")
+
+    def test_a_name_that_ends_in_a_parenthesis_keeps_it_inside_the_bold(self) -> None:
+        service = self._service_with()
+        cards = [_card("i", "1638 Mov", "Biombo (par)"), _card("d", "1 Mov", "Caixa")]
+        for body, expected in [
+            ("Biombo (par) – seis folhas.", "**Biombo (par)** – seis folhas."),
+            ("O Biombo (par) de 1639 Mov tem pó de prata.", "O **Biombo (par)** de 1639 Mov tem pó de prata."),
+            ("Biombo (par)", "**Biombo (par)**"),
+            ("Caixa (1 Mov) – de teca.", "**Caixa** (1 Mov) – de teca."),      # este parêntese não é do nome
+            ("Caixa) – de teca.", "**Caixa**) – de teca."),
+        ]:
+            with self.subTest(body=body):
+                self.assertEqual(service._bold_item_name(body, cards), expected)
 
 
 class TestBoldInTheStream(_Base):
     """O streaming escreve os nomes a negrito como o texto final os vai ter, com qualquer corte dos tokens."""
 
-    LONGER = [*MORE, _card("g", "3 Pint", "São Jerónimo Penitente"), _card("h", "9 Esc", "Fé e Caridade")]
+    LONGER = [*MORE, _card("g", "3 Pint", "São Jerónimo Penitente"), _card("h", "9 Esc", "Fé e Caridade"),
+              _card("i", "1638 Mov", "Biombo (par)")]
     TEXTS = {
         "lista como no prompt": "Aqui estão as peças:\n1. Fé – Modelo em barro.\n2. Caridade – Grupo escultórico.\n3. 584 Esc – Grupo de Santa Ana.",
         "já a negrito": "Aqui estão:\n1. **Fé** – Modelo.\n2. **Caridade** – Grupo.",
@@ -106,10 +104,11 @@ class TestBoldInTheStream(_Base):
         "item que não é de nenhuma peça": "1. Outra coisa qualquer – x.\n2. Fé",
         "linha comprida sem nome": "1. " + "palavra " * 60 + "\n2. Fé – modelo.",
         "espaços no fim das linhas": "Destaco:  \n1. Fé – a.  \n2. Caridade – b.  \n",
+        "nome que acaba num parêntese": "1. Biombo (par) – seis folhas.\n2. O Biombo (par) de 1639 Mov tem pó de prata.\n3. Biombo (par)",
     }
 
     def _stream(self, text: str, size: int, cards) -> tuple[str, str]:
-        service = self._service(self._settings(CHAT_ANSWER_BOLD_NAMES=True))
+        service = self._service(self._settings())
         sent: list[str] = []
 
         def factory():
@@ -144,7 +143,7 @@ class TestBoldInTheStream(_Base):
 
     def test_only_the_start_of_a_line_is_held(self) -> None:
         # token a token: o que não é princípio de um item passa logo; o nome sai inteiro, já a negrito
-        service = self._service(self._settings(CHAT_ANSWER_BOLD_NAMES=True))
+        service = self._service(self._settings())
         sent: list[str] = []
 
         def factory():
@@ -163,7 +162,7 @@ class TestBoldInTheStream(_Base):
         self.assertEqual(sent, ["Aqui ", "estão:\n", "1. **Caridade** – ", "Grupo", ".\n", "2. **Fé**"])
 
     def test_a_retry_starts_clean(self) -> None:
-        service = self._service(self._settings(CHAT_ANSWER_BOLD_NAMES=True))
+        service = self._service(self._settings())
         attempts: list[list[str]] = []
 
         def factory():

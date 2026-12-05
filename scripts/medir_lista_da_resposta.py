@@ -1,21 +1,21 @@
 """Mede se a resposta traz cada cartão na sua linha da lista, com e sem a lista decidida no prompt.
 
-  python scripts/medir_lista_da_resposta.py [x4] [--ver] [--mudadas] [--so-autor] [--variantes=base,lista]
+  python scripts/medir_lista_da_resposta.py [x4] [--ver] [--mudadas] [--so-autor] [--variantes=sobrio,rascunho]
 
 Corre da raiz do repositório, com o .env de produção (OpenSearch, AMÁLIA e modelo de pré-processamento).
 Como scripts/medir_resposta_visual.py: fixa os cartões de cada caso (a pesquisa e a escolha não correm) e
 pede a resposta à AMÁLIA real. Casos: «obras de Machado de Castro» (7 cartões, a 584 Esc sem título), os
 gerais e os do aspeto de tests/visual_answer_cases.py. Variantes:
 
-  base      CHAT_ANSWER_ALL_CARDS como em produção a 2026-11-20
-  nome      + CHAT_UNTITLED_CARD_BY_INVENTORY
-  lista     + CHAT_ANSWER_LIST_PLAN (a lista decidida no prompt e garantida na resposta)
-  rede      nome + CHAT_MISSING_CARDS_IN_LIST, sem a lista no prompt (o que faltar entra na lista)
-  negrito   lista + CHAT_ANSWER_BOLD_NAMES (o serviço põe o nome a negrito; o prompt é o da lista)
-  sobrio    negrito + CHAT_TOUR_PRESENCE_ONLY_IF_ASKED + CHAT_STREAM_COMMITTED_LIST, com o streaming ligado
-            (os cartões do prompt sem «Na visita virtual»; só chega ao visitante texto que fica no final)
+  sobrio    a lista como o serviço a faz sempre, com o streaming ligado: decidida no prompt e garantida na
+            resposta, nomes a negrito, sem falar da visita quando não se pergunta por ela, e só chega ao
+            visitante texto que fica no final
   rascunho  sobrio + CHAT_DRAFT_THEN_REWRITE (o pré-processamento escreve o rascunho, uma frase por ficha em
             paralelo, e a AMÁLIA só o reescreve)
+
+As variantes de antes (base, nome, lista, rede, negrito) mediam cada passo da lista quando era uma flag; os
+passos ficaram fixos e os números delas estão em docs/lista-da-resposta.md. Para as correr outra vez, usar
+este script no ramo com-qwen-2026-12-05.
 
 Conta, por resposta: cartões com linha própria na lista, cartões ditos só fora da lista, cartões por dizer
 antes da rede, respostas cortadas, tamanho e tempo; e os itens da lista que abrem a negrito, no texto da
@@ -49,16 +49,8 @@ AUTOR = {"pedido": "Encontra obras de machado de castro",
 AUTOR_MUSEU = dict(AUTOR, pedido="Encontra as obras de Machado de Castro neste museu?")
 VISITA = re.compile(r"(?i)visita\s+virtual|\b[nd]esta\s+visita\b|\b[nd]a\s+visita\b")
 VARIANTES = {
-    "base": {},
-    "nome": {"CHAT_UNTITLED_CARD_BY_INVENTORY": True},
-    "lista": {"CHAT_UNTITLED_CARD_BY_INVENTORY": True, "CHAT_ANSWER_LIST_PLAN": True},
-    "rede": {"CHAT_UNTITLED_CARD_BY_INVENTORY": True, "CHAT_MISSING_CARDS_IN_LIST": True},
-    "negrito": {"CHAT_UNTITLED_CARD_BY_INVENTORY": True, "CHAT_ANSWER_LIST_PLAN": True, "CHAT_ANSWER_BOLD_NAMES": True},
-    "sobrio": {"CHAT_UNTITLED_CARD_BY_INVENTORY": True, "CHAT_ANSWER_LIST_PLAN": True, "CHAT_ANSWER_BOLD_NAMES": True,
-               "CHAT_TOUR_PRESENCE_ONLY_IF_ASKED": True, "CHAT_STREAM_COMMITTED_LIST": True, "CHAT_STREAM_FINAL_ANSWER": True},
-    "rascunho": {"CHAT_UNTITLED_CARD_BY_INVENTORY": True, "CHAT_ANSWER_LIST_PLAN": True, "CHAT_ANSWER_BOLD_NAMES": True,
-                 "CHAT_TOUR_PRESENCE_ONLY_IF_ASKED": True, "CHAT_STREAM_COMMITTED_LIST": True, "CHAT_STREAM_FINAL_ANSWER": True,
-                 "CHAT_DRAFT_THEN_REWRITE": True},
+    "sobrio": {"CHAT_STREAM_FINAL_ANSWER": True},
+    "rascunho": {"CHAT_STREAM_FINAL_ANSWER": True, "CHAT_DRAFT_THEN_REWRITE": True},
 }
 ITEM = re.compile(r"^[ \t]*(?:\d+[.)]|[-•*])[ \t]+(?P<body>\S.*)$")
 
@@ -99,7 +91,7 @@ async def _sem_ficha_do_autor(*_args, **_kwargs):
 
 
 def servico(extra) -> ChatService:
-    settings = Settings(**{**dict(CHAT_ANSWER_ALL_CARDS=True, QUERY_LOG_ENABLED=False, BACKEND_LOG_ENABLED=False,
+    settings = Settings(**{**dict(QUERY_LOG_ENABLED=False, BACKEND_LOG_ENABLED=False,
                                   CHAT_STREAM_FINAL_ANSWER=False), **extra})
     s = object.__new__(ChatService)
     s.settings = settings

@@ -1608,7 +1608,7 @@ class ChatService:
     ) -> list[dict[str, object]]:
         """Fichas dos cartões para os prompts.
 
-        `tour_presence=False` (CHAT_TOUR_PRESENCE_ONLY_IF_ASKED) tira o campo
+        `tour_presence=False` (o visitante não perguntou pela visita) tira o campo
         in_tour: o cartão do prompt não leva a linha «Na visita virtual».
 
         `visual_facts` (CHAT_VISUAL_CARD_FACTS) dá a cada peça o que a legenda
@@ -1845,6 +1845,8 @@ class ChatService:
                 use_history_for_answer=False,
                 language=language,
                 input_modality=modality,
+                # a pesquisa por imagem ou modelo 3D destaca até três das peças parecidas, como sempre fez
+                all_cards=False,
             )
         return build_final_answer_prompt(
             museum_slug=museum_slug,
@@ -3503,15 +3505,15 @@ class ChatService:
         self, text: str, cards: list[ArtifactResult], *, language: str | None, list_planned: bool = False,
         report: dict[str, Any] | None = None,
     ) -> str:
-        """CHAT_ANSWER_ALL_CARDS: a garantia de que o texto fala de todos os cartões
+        """A garantia de que o texto fala de todos os cartões
         mostrados. A instrução pede-o à AMÁLIA, que em cerca de um décimo dos
         cartões não a cumpre; os que ficarem por dizer (nem o título nem o n.º de
         inventário aparecem no texto) são nomeados numa última linha. Cartões com
         o mesmo título contam pelas vezes que o título aparece. Com um só cartão
         não se acrescenta nada: a resposta é sobre ele."""
-        if not bool(getattr(self.settings, "CHAT_ANSWER_ALL_CARDS", False)) or len(cards) < 2 or not (text or "").strip():
+        if len(cards) < 2 or not (text or "").strip():
             return text
-        if list_planned and bool(getattr(self.settings, "CHAT_ANSWER_LIST_PLAN", False)):
+        if list_planned:
             return self._answer_list_as_planned(text, cards, english=normalize_language(language) == "en", report=report)
         folded = fold(text)
         by_title: dict[str, list[ArtifactResult]] = {}
@@ -3528,22 +3530,22 @@ class ChatService:
         if not missing:
             return text
         english = normalize_language(language) == "en"
-        untitled_by_inventory = bool(getattr(self.settings, "CHAT_UNTITLED_CARD_BY_INVENTORY", False))
 
         def label(card: ArtifactResult) -> str:
+            # um cartão sem título chama-se pelo n.º de inventário
             title, inventory = str(card.title or "").strip(), str(card.inventory_number or "").strip()
             if title and inventory:
                 return f"**{title}** ({inventory})"
-            if title or (untitled_by_inventory and inventory):
+            if title or inventory:
                 return f"**{title or inventory}**"
             return f"object {inventory}" if english else f"a peça {inventory}"
 
         order = {card.artifact_id: index for index, card in enumerate(cards)}
         missing.sort(key=lambda card: order[card.artifact_id])
-        if bool(getattr(self.settings, "CHAT_MISSING_CARDS_IN_LIST", False)):
-            listed = self._missing_cards_as_list_items(text, missing, english=english)
-            if listed is not None:
-                return listed
+        # os que faltam entram na lista que a resposta já traz; sem lista no texto, vão numa última linha
+        listed = self._missing_cards_as_list_items(text, missing, english=english)
+        if listed is not None:
+            return listed
         names = ", ".join(label(card) for card in missing)
         tail = f"The cards also show: {names}." if english else f"Nos cartões estão também: {names}."
         return f"{text.rstrip()}\n\n{tail}"
@@ -3552,11 +3554,10 @@ class ChatService:
         """O nome de cada cartão na lista da resposta, como no prompt
         (chat_prompts.answer_list_plan): o título, o n.º de inventário quando a
         ficha não tem título, e o n.º entre parênteses nos títulos repetidos."""
-        by_inventory = bool(getattr(self.settings, "CHAT_UNTITLED_CARD_BY_INVENTORY", False))
         pairs = []
         for card in cards:
             title, inventory = str(card.title or "").strip(), str(card.inventory_number or "").strip()
-            pairs.append((title or (inventory if (by_inventory and inventory) else "sem título"), inventory))
+            pairs.append((title or inventory or "sem título", inventory))
         seen: dict[str, int] = {}
         for title, _ in pairs:
             seen[title.casefold()] = seen.get(title.casefold(), 0) + 1
@@ -3568,7 +3569,7 @@ class ChatService:
     def _answer_list_as_planned(
         self, text: str, cards: list[ArtifactResult], *, english: bool, report: dict[str, Any] | None = None
     ) -> str:
-        """CHAT_ANSWER_LIST_PLAN: a resposta fica como o prompt a pediu, mesmo
+        """A lista decidida no prompt: a resposta fica como o prompt a pediu, mesmo
         que a AMÁLIA não o tenha cumprido: a abertura dela e uma linha por
         cartão, pela ordem dos cartões, «N. nome – frase». Cada linha é a que
         ela escreveu para esse nome; se não a escreveu (saltou a peça, juntou
@@ -3618,12 +3619,8 @@ class ChatService:
             claim(position, fold(name))
         for position, card in enumerate(cards):
             claim(position, fold(card.title or ""), title_only=True)
-        bold = bool(getattr(self.settings, "CHAT_ANSWER_BOLD_NAMES", False))
-        # CHAT_TOUR_PRESENCE_ONLY_IF_ASKED: uma linha dela que ficou só com o nome (a frase era sobre a
-        # visita, ou um rótulo do cartão que a sanitização tirou) leva a frase da ficha, como as que faltam
-        fill_bare = bool(getattr(self.settings, "CHAT_TOUR_PRESENCE_ONLY_IF_ASKED", False))
         if report is not None:
-            # quantos cartões seguidos, desde o primeiro, têm linha escrita por ela (CHAT_STREAM_COMMITTED_LIST)
+            # quantos cartões seguidos, desde o primeiro, têm linha escrita por ela (para o streaming)
             leading = 0
             while leading in line_of:
                 leading += 1
@@ -3631,20 +3628,22 @@ class ChatService:
         out: list[str] = []
         for position, (card, name) in enumerate(zip(cards, names)):
             number = position + 1
-            if position in line_of and not (fill_bare and self._item_is_only_the_name(bodies[line_of[position]], card)):
+            # uma linha dela que ficou só com o nome (a frase era sobre a visita, ou um rótulo do cartão
+            # que a sanitização tirou) leva a frase da ficha, como as que faltam
+            if position in line_of and not self._item_is_only_the_name(bodies[line_of[position]], card):
                 body = bodies[line_of[position]]
-                out.append(f"{number}. {self._bold_item_name(body, [card]) if bold else body}")
+                out.append(f"{number}. {self._bold_item_name(body, [card])}")
                 continue
             inventory = str(card.inventory_number or "").strip()
             sentence = "" if english else self._first_sentence(card.description)
-            shown = self._bold_list_name(card, name) if bold else name
+            shown = self._bold_list_name(card, name)
             if sentence:
                 out.append(f"{number}. {shown} – {sentence}")
             else:
                 out.append(f"{number}. {shown}" + (f" ({inventory})" if inventory and inventory.casefold() not in name.casefold() else ""))
         return "\n".join(([opening] if opening else []) + out)
 
-    # ----- Nomes das peças a negrito (CHAT_ANSWER_BOLD_NAMES) ----- #
+    # ----- Nomes das peças a negrito ----- #
 
     def _card_list_title(self, card: ArtifactResult) -> str:
         """Como a peça se chama na lista: o título, ou o n.º de inventário quando a ficha não tem título."""
@@ -3710,7 +3709,7 @@ class ChatService:
         return " ".join(kept_sentences).strip()
 
     def _strip_tour_talk(self, text: str, cards: list[ArtifactResult]) -> str:
-        """CHAT_TOUR_PRESENCE_ONLY_IF_ASKED, quando o visitante não perguntou pela
+        """Quando o visitante não perguntou pela
         visita: nos itens da lista sai o que se diz sobre estar ou não na visita
         virtual (fica o nome e a descrição; um item que fique sem frase leva
         depois a da ficha), e a abertura de sempre perde o «nesta visita
@@ -3774,6 +3773,11 @@ class ChatService:
                 # primeira posição em que o texto dobrado é o nome e a palavra acabou
                 for end in range(start + 1, min(start + 2 * len(key) + 8, len(body)) + 1):
                     if fold(body[start:end]) == key and not (end < len(body) and body[end].isalnum()):
+                        # um nome que acaba num parêntese («Biombo (par)»): o parêntese que o fecha é do nome
+                        while end < len(body) and body[end] in ")]" and (
+                            body[start:end].count("(" if body[end] == ")" else "[") > body[start:end].count(body[end])
+                        ):
+                            end += 1
                         return start, end
         return None
 
@@ -3796,9 +3800,9 @@ class ChatService:
         return f"{match['indent']}{match['marker']}{match['gap']}{self._bold_item_name(match['body'], [], keys=keys)}"
 
     def _bold_names_in_list(self, text: str, cards: list[ArtifactResult]) -> str:
-        """CHAT_ANSWER_BOLD_NAMES: nos itens da lista que abrem com o nome de uma
+        """Nos itens da lista que abrem com o nome de uma
         peça dos cartões, o nome passa a negrito. O resto do texto não muda."""
-        if not bool(getattr(self.settings, "CHAT_ANSWER_BOLD_NAMES", False)) or not cards or not (text or "").strip():
+        if not cards or not (text or "").strip():
             return text
         keys = self._card_name_keys(cards)
         return "\n".join(self._bold_item_line(line, keys) for line in text.split("\n"))
@@ -3839,7 +3843,7 @@ class ChatService:
     def _bold_names_stream(
         self, factory: Callable[[], Callable[[str], Awaitable[None]]], cards: list[ArtifactResult]
     ) -> tuple[Callable[[], Callable[[str], Awaitable[None]]], Callable[[], Awaitable[None]]]:
-        """CHAT_ANSWER_BOLD_NAMES no streaming: o nome da peça que abre um item
+        """O negrito no streaming: o nome da peça que abre um item
         da lista sai logo a negrito, como vai estar no texto final
         (_bold_names_in_list). O princípio de cada linha fica retido as poucas
         letras que leva a saber se abre com o nome de uma peça; o resto passa.
@@ -3895,7 +3899,7 @@ class ChatService:
     _MISSING_ITEM_SENTENCE_CHARS = 160
 
     def _missing_cards_as_list_items(self, text: str, missing: list[ArtifactResult], *, english: bool) -> str | None:
-        """CHAT_MISSING_CARDS_IN_LIST: os cartões por dizer como itens da lista que
+        """Os cartões por dizer como itens da lista que
         a resposta já traz, a seguir ao último, com o marcador, o negrito e o
         separador desse item. A frase é a primeira da descrição da ficha (em
         inglês não: a ficha está em português, fica o título e o n.º). None se
@@ -3907,7 +3911,6 @@ class ChatService:
         last = items[-1]
         match = self._LIST_ITEM.match(lines[last])
         indent, marker, gap, body = match["indent"], match["marker"], match["gap"], match["body"]
-        bold = body.startswith("**")
         separator = self._LIST_ITEM_SEPARATOR.search(body)
         separator_text = ": " if (separator and separator.group().lstrip().startswith(":")) else (separator.group() if separator else " – ")
         # lista com uma linha em branco entre os itens: os novos também a levam
@@ -3927,7 +3930,7 @@ class ChatService:
                 bullet = f"{number}{marker[-1]}"
             else:
                 bullet = marker
-            shown = f"**{name}**" if (bold or bool(getattr(self.settings, "CHAT_ANSWER_BOLD_NAMES", False))) else name
+            shown = f"**{name}**"
             sentence = "" if english else self._first_sentence(card.description)
             if sentence:
                 line = f"{indent}{bullet}{gap}{shown}{separator_text}{sentence}"
@@ -3980,7 +3983,7 @@ class ChatService:
     ) -> str | None:
         """A frase de abertura com os números do catálogo, ou None quando não se
         aplica: sem autor ou uma só peça.
-        `tour_presence=False` (CHAT_TOUR_PRESENCE_ONLY_IF_ASKED): sem «N delas nesta visita»."""
+        `tour_presence=False` (o visitante não perguntou pela visita): sem «N delas nesta visita»."""
         if author is None or total < 2 or shown < 1:
             return None
         english = normalize_language(language) == "en"
@@ -4329,7 +4332,7 @@ class ChatService:
         *,
         opening: str | None,
     ) -> tuple[Callable[[], Callable[[str], Awaitable[None]]], Callable[[str], Awaitable[None]]]:
-        """CHAT_STREAM_COMMITTED_LIST: o streaming de uma resposta com a lista
+        """O streaming de uma resposta com a lista
         decidida no prompt só envia texto que vai estar na resposta final.
 
         A cada linha que a AMÁLIA acaba, o texto escrito até aí passa pelo
@@ -4477,8 +4480,6 @@ class ChatService:
                 intent="search", mode="rag", rolling_summary="", filters_state={},
                 user_message=message, rewritten_query=message, retrieval_context=context, language=language,
                 national_treasures=bool(getattr(self.settings, "CHAT_NATIONAL_TREASURES", False)),
-                all_cards=bool(getattr(self.settings, "CHAT_ANSWER_ALL_CARDS", False)),
-                list_plan=bool(getattr(self.settings, "CHAT_ANSWER_LIST_PLAN", False)),
             )
             llm_response = await self.llm_service.generate(
                 step="resposta_so_do_autor",
@@ -4661,10 +4662,8 @@ class ChatService:
             outcome["applied"] = True
         reply = response.reply
         if write_reply:
-            # CHAT_TOUR_PRESENCE_ONLY_IF_ASKED: só se fala da visita se o visitante a perguntou
-            tour_presence = not bool(getattr(self.settings, "CHAT_TOUR_PRESENCE_ONLY_IF_ASKED", False)) or self._asks_about_tour(
-                message, payload.message, retrieval_request=request
-            )
+            # só se fala da visita se o visitante a perguntou
+            tour_presence = self._asks_about_tour(message, payload.message, retrieval_request=request)
             if len(kept) != len(response.artifact_results) or fill_cards:
                 # os cartões já não são os que a resposta descreveu: escreve-se outra, sobre estes
                 reply = await self._author_only_new_answer(
@@ -6494,8 +6493,8 @@ class ChatService:
                 results_total = restricted.results_total
                 results_has_more = restricted.results_has_more
         author_card_first = author_first["author"] if author_first is not None else None
-        # CHAT_TOUR_PRESENCE_ONLY_IF_ASKED: a resposta só fala de estar ou não na visita se o visitante o perguntou
-        speaks_of_tour = not bool(getattr(self.settings, "CHAT_TOUR_PRESENCE_ONLY_IF_ASKED", False)) or self._asks_about_tour(
+        # a resposta só fala de estar ou não na visita se o visitante o perguntou
+        speaks_of_tour = self._asks_about_tour(
             original_message, str(router_decision.get("rewritten_query") or ""), retrieval_request=retrieval_request
         )
         # a abertura com os números do catálogo, quando os cartões são só do autor
@@ -6762,20 +6761,18 @@ class ChatService:
             and list_planned
             and lists_cards
             and not select_cards
-            and bool(getattr(self.settings, "CHAT_STREAM_COMMITTED_LIST", False))
         ):
-            # CHAT_STREAM_COMMITTED_LIST: só chega ao visitante texto que fica na resposta final
+            # só chega ao visitante texto que fica na resposta final
             stream_cb_factory, finish_committed = self._committed_list_stream(
                 stream_cb_factory, lambda raw, report=None: finish_reply(sanitize_reply(raw), report), opening=author_opening,
             )
         elif stream_cb_factory is not None and author_opening:
             stream_cb_factory, flush_author_opening = self._author_opening_stream(stream_cb_factory, author_opening)
-        # CHAT_ANSWER_BOLD_NAMES: o nome das peças a negrito já no streaming (o filtro mais perto do modelo)
+        # o nome das peças a negrito já no streaming (o filtro mais perto do modelo)
         if (
             stream_cb_factory is not None
             and finish_committed is None
             and answer_draft is None
-            and bool(getattr(self.settings, "CHAT_ANSWER_BOLD_NAMES", False))
             and paged_artifact_results
             and not preselected_none
             and not self._is_treasure_list_request(retrieval_request)
@@ -11680,9 +11677,8 @@ class ChatService:
             inventory = text(doc.get("inventory_number")) or text(doc.get("inventory"))
             title = text(doc.get("title"))
             if not title:
-                # CHAT_UNTITLED_CARD_BY_INVENTORY: sem título, a peça chama-se pelo n.º de inventário
-                by_inventory = bool(getattr(self.settings, "CHAT_UNTITLED_CARD_BY_INVENTORY", False))
-                title = inventory if (by_inventory and inventory) else "sem título"
+                # sem título, a peça chama-se pelo n.º de inventário
+                title = inventory or "sem título"
             category = text(doc.get("category"))
             super_category = text(doc.get("super_category"))
             if super_category and super_category.casefold() != category.casefold():
@@ -13956,8 +13952,6 @@ class ChatService:
                 # só quando os cartões desta resposta levam o aspeto (CHAT_VISUAL_CARD_FACTS)
                 visual_answer_rule=bool(getattr(self.settings, "CHAT_VISUAL_ANSWER_RULE", False))
                 and "    Aspeto na fotografia: " in (retrieval_context or ""),
-                all_cards=bool(getattr(self.settings, "CHAT_ANSWER_ALL_CARDS", False)),
-                list_plan=bool(getattr(self.settings, "CHAT_ANSWER_LIST_PLAN", False)),
             )
         if select_cards:
             return "\n".join(

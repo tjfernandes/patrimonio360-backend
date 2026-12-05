@@ -271,7 +271,7 @@ _FINAL_ANSWER_V2_EN = (
 )
 
 
-# CHAT_ANSWER_ALL_CARDS: o texto fala de todas as peças dos cartões mostrados. A
+# O texto fala de todas as peças dos cartões mostrados. A
 # instrução de origem pedia «até três», e o visitante via sete cartões e um texto
 # sobre três deles. Troca-se só essa frase (e a equivalente da pergunta pelo
 # aspeto); o resto das instruções fica igual. Medição em docs/todos-os-cartoes.md.
@@ -285,7 +285,7 @@ _ALL_CARDS_EN = (
     "go through every object in the cards, one by one and in the order given: one line per object, with its title and "
     "a single short sentence. Do not leave any card out. "
 )
-# CHAT_ANSWER_LIST_PLAN: a lista vem decidida no prompt (que peças, por que ordem,
+# A lista vem decidida no prompt (que peças, por que ordem,
 # com que nome e em que formato) e a AMÁLIA só escreve a abertura e a frase de
 # cada linha. Medido com a AMÁLIA real: um modelo com campos «< >» para preencher
 # saía pior (copiava os «< >», respostas com o dobro do tamanho); a lista no fim
@@ -324,7 +324,7 @@ def answer_list_plan(retrieval_context: str, language: str | None = None) -> str
     títulos repetidos levam o n.º entre parênteses. Vazio com menos de dois cartões.
 
     O nome vai sem negrito: o negrito é posto pelo serviço, no streaming e no texto final
-    (CHAT_ANSWER_BOLD_NAMES), e não depende de a AMÁLIA o copiar. Com «N. **nome** –» no prompt ela
+    (_bold_names_in_list), e não depende de a AMÁLIA o copiar. Com «N. **nome** –» no prompt ela
     escrevia-o em 226 de 232 itens, mas a medição não deixou concluir que não larga a lista mais vezes
     (docs/lista-da-resposta.md, 2026-11-20)."""
     cards = [(m["title"].strip(), m["inventory"].strip()) for m in _CARD_HEADER.finditer(retrieval_context or "")]
@@ -851,8 +851,7 @@ def build_final_answer_prompt_v2(
     national_treasures: bool = False,
     no_cards_instruction: bool = False,
     visual_answer_rule: bool = False,
-    all_cards: bool = False,
-    list_plan: bool = False,
+    all_cards: bool = True,
 ) -> str:
     """Prompt final compacto (quick win PR-01; texto, imagem e modelo 3D).
 
@@ -900,7 +899,8 @@ def build_final_answer_prompt_v2(
     instructions = template.format(museum_name=name)
     lists_every_card = False
     if all_cards:
-        # CHAT_ANSWER_ALL_CARDS: o texto fala de todos os cartões mostrados, não só de três
+        # o texto fala de todos os cartões mostrados, não só de três. `all_cards=False` é a pesquisa por
+        # imagem ou por modelo 3D, que nunca teve esta instrução: destaca até três das peças parecidas.
         old, new = (_UP_TO_THREE_EN, _ALL_CARDS_EN) if en else (_UP_TO_THREE_PT, _ALL_CARDS_PT)
         lists_every_card = old in instructions
         instructions = instructions.replace(old, new)
@@ -951,7 +951,7 @@ def build_final_answer_prompt_v2(
             parts.append(("INTERPRETED REQUEST: " if en else "PEDIDO INTERPRETADO: ") + cleaned_rewrite)
     parts.append(("ANSWER TYPE: " if en else "TIPO DE RESPOSTA: ") + kind)
     context = (retrieval_context or "").strip()
-    if list_plan and lists_every_card and not select_cards:
+    if lists_every_card and not select_cards:
         # só quando a instrução manda falar de todos os cartões e eles já estão escolhidos.
         # Antes dos cartões: com a lista no fim do prompt a resposta abria com «Amália:».
         plan = answer_list_plan(context, resolved_language)

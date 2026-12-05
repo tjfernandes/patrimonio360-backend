@@ -47,6 +47,14 @@ desse caminho. A classificação foi feita flag a flag, mas sem correr o backend
   continua em `AUTHOR_PORTRAITS_PATH`. Os testes conferiam cada flag isolada; passaram a conferir o conjunto, como
   corre em produção (a página enche-se com peças do autor e o texto abre com os números do catálogo).
 
+- **A lista da resposta** (7): `CHAT_ANSWER_ALL_CARDS`, `CHAT_UNTITLED_CARD_BY_INVENTORY`, `CHAT_ANSWER_LIST_PLAN`,
+  `CHAT_MISSING_CARDS_IN_LIST`, `CHAT_ANSWER_BOLD_NAMES`, `CHAT_STREAM_COMMITTED_LIST` e
+  `CHAT_TOUR_PRESENCE_ONLY_IF_ASKED` passaram a comportamento fixo. No prompt final a opção `list_plan` saiu e
+  `all_cards` ficou, ligada por omissão: só a pesquisa por imagem ou modelo 3D a desliga, porque nunca teve a
+  instrução de falar de todos os cartões (destaca até três). `scripts/medir_lista_da_resposta.py` ficou com as variantes `sobrio` e `rascunho`; as
+  que mediam cada passo quando era flag só correm no ramo `com-qwen-2026-12-05`. Com esta família foi corrigido o
+  negrito de um nome que acaba num parêntese («**Biombo (par)**» em vez de «**Biombo (par**)»).
+
 As contagens e as listas abaixo são as de 2026-12-05, antes destas saídas.
 
 ## 1. Passar a comportamento fixo (53)

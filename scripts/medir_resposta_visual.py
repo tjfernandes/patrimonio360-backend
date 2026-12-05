@@ -1,8 +1,9 @@
 """Mede a resposta da AMÁLIA a perguntas pelo aspeto, com e sem CHAT_VISUAL_ANSWER_RULE.
 
   python scripts/medir_resposta_visual.py [x5] [--so-com|--so-sem] [--ver]
-  python scripts/medir_resposta_visual.py --todos [x3]     CHAT_ANSWER_ALL_CARDS desligada e ligada: quantos cartões o
-                                                           texto menciona, se sai cortado, e as invenções
+  python scripts/medir_resposta_visual.py --todos [x3]     quantos cartões o texto menciona, se sai cortado, e as
+                                                           invenções (o texto fala sempre de todos os cartões; a
+                                                           comparação com «até três» está em docs/todos-os-cartoes.md)
 Corre da raiz do repositório, com o .env de produção (OpenSearch, AMÁLIA e modelo de pré-processamento).
 Usa o código do serviço: para cada caso de tests/visual_answer_cases.py vai buscar as fichas e as legendas
 reais dos cartões, fixa esses cartões (a pesquisa e a escolha não correm) e pede a resposta à AMÁLIA real.
@@ -73,10 +74,9 @@ async def _sem_ficha_do_autor(*_args, **_kwargs):
     return None
 
 
-def servico(regra: bool, todos: bool | None = None) -> ChatService:
-    extra = {} if todos is None else {"CHAT_ANSWER_ALL_CARDS": todos}
+def servico(regra: bool) -> ChatService:
     settings = Settings(CHAT_VISUAL_ANSWER_RULE=regra, QUERY_LOG_ENABLED=False, BACKEND_LOG_ENABLED=False,
-                        CHAT_STREAM_FINAL_ANSWER=False, **extra)
+                        CHAT_STREAM_FINAL_ANSWER=False)
     s = object.__new__(ChatService)
     s.settings = settings
     s._author_card_for_response = _sem_ficha_do_autor
@@ -167,10 +167,10 @@ def mencionados(resposta, docs):
 
 
 async def medir_todos():
-    """CHAT_ANSWER_ALL_CARDS desligada e ligada, nos pedidos pelo aspeto (com a regra da resposta) e nos gerais."""
+    """O texto fala de todos os cartões? Nos pedidos pelo aspeto (com a regra da resposta) e nos gerais."""
     lista = [dict(c, visual=True) for c in casos.CASOS] + [dict(c, visual=False) for c in casos.CASOS_GERAIS]
-    for todos in (False, True):
-        s = servico(True, todos)
+    for todos in (True,):   # «até três» já não existe no serviço
+        s = servico(True)
         respostas = completas = cortadas = inventadas = cartoes = ditos = 0
         letras, tempos, curtas = [], [], []
         for caso in lista:
