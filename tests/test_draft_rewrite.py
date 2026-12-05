@@ -220,7 +220,7 @@ class _FlowThinker(_Pre):
 class TestInTheSearch(_Flow):
     ALL = [f"doc_{n}" for n in range(1, 9)]
     FLAGS = dict(CHAT_ANSWER_ALL_CARDS=True, CHAT_ANSWER_LIST_PLAN=True, CHAT_UNTITLED_CARD_BY_INVENTORY=True, CHAT_ANSWER_BOLD_NAMES=True,
-                 CHAT_AUTHOR_ONLY_FILL_PAGE=True, CHAT_TOUR_PRESENCE_ONLY_IF_ASKED=True, CHAT_STREAM_COMMITTED_LIST=True,
+                 CHAT_TOUR_PRESENCE_ONLY_IF_ASKED=True, CHAT_STREAM_COMMITTED_LIST=True,
                  CHAT_DRAFT_THEN_REWRITE=True)
     DRAFT_LINES = [f"{n}. **Peça l{n}** – frase de Peça l{n}." for n in range(1, 9)]
     AUTHOR_OPENING = "O museu tem 19 peças de Gregório Lopes. Os cartões mostram as primeiras 8 (as restantes estão em «Ver mais resultados»):"

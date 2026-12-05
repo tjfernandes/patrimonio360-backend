@@ -1,4 +1,4 @@
-"""Retratos dos autores (CHAT_AUTHOR_PORTRAITS).
+"""Retratos dos autores.
 
 O catálogo de origem não tem retratos. O ficheiro app/data/author_portraits.json
 liga ids de autores do catálogo a imagens da Wikimedia Commons, escolhidas fora

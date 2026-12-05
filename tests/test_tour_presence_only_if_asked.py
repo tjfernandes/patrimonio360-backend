@@ -91,7 +91,7 @@ class TestTourTalkLeavesTheItems(_Base):
         self.assertTrue(service._asks_about_tour("retratos", retrieval_request={"tour_scope": {"in_tour": True}}))
 
     def test_the_authors_opening_without_the_tour_count(self) -> None:
-        service = self._service_with(CHAT_AUTHOR_ANSWER_COUNTS=True)
+        service = self._service_with()
         self.assertEqual(service._author_counts_opening(author=MACHADO, total=7, shown=7, language="pt", tour_presence=False),
                          "O museu tem 7 peças de Joaquim Machado de Castro. São estas:")
         self.assertEqual(service._author_counts_opening(author=MACHADO, total=7, shown=7, language="pt"),
@@ -192,7 +192,7 @@ class TestInTheSearch(_Flow):
 
     ALL = [f"doc_{n}" for n in range(1, 9)]
     FLAGS = dict(CHAT_ANSWER_ALL_CARDS=True, CHAT_ANSWER_LIST_PLAN=True, CHAT_UNTITLED_CARD_BY_INVENTORY=True, CHAT_ANSWER_BOLD_NAMES=True,
-                 CHAT_AUTHOR_ONLY_FILL_PAGE=True, CHAT_TOUR_PRESENCE_ONLY_IF_ASKED=True, CHAT_STREAM_COMMITTED_LIST=True,
+                 CHAT_TOUR_PRESENCE_ONLY_IF_ASKED=True, CHAT_STREAM_COMMITTED_LIST=True,
                  CHAT_IN_TOUR_FROM_NAVIGATION=True)
     WROTE = ("Encontrei 8 peças nesta visita virtual:\n"
              + "\n".join(f"{n}. Peça l{n} – descrição {n}, presente na visita virtual." for n in range(1, 8))

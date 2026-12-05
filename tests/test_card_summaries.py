@@ -158,7 +158,7 @@ class TestDraftWithSummaries(_Base):
 class TestInTheSearch(_Flow):
     ALL = [f"doc_{n}" for n in range(1, 9)]
     FLAGS = dict(CHAT_ANSWER_ALL_CARDS=True, CHAT_ANSWER_LIST_PLAN=True, CHAT_UNTITLED_CARD_BY_INVENTORY=True, CHAT_ANSWER_BOLD_NAMES=True,
-                 CHAT_AUTHOR_ONLY_FILL_PAGE=True, CHAT_TOUR_PRESENCE_ONLY_IF_ASKED=True, CHAT_STREAM_COMMITTED_LIST=True,
+                 CHAT_TOUR_PRESENCE_ONLY_IF_ASKED=True, CHAT_STREAM_COMMITTED_LIST=True,
                  CHAT_DRAFT_THEN_REWRITE=True, CHAT_CARD_SUMMARIES=True)
     OTHERS = "Mostra-me obras de Gregório Lopes e de outros pintores."
 

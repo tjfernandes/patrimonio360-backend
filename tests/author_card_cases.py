@@ -1,4 +1,4 @@
-"""Casos de medição da ficha do autor (CHAT_AUTHOR_CARD).
+"""Casos de medição da ficha do autor.
 
 Não é um teste automático: precisa do modelo real e do catálogo. Mede-se assim: cada
 mensagem vai ao backend; entre os autores dos cartões da resposta escolhe-se o que tem
@@ -11,7 +11,7 @@ COM_AUTOR: a mensagem diz o nome de um autor do museu; a ficha tem de ser a dele
 palavras da terceira coluna têm de estar no nome). SEM_AUTOR: não pode haver ficha.
 Às mensagens abaixo juntam-se as 115 da checklist do MNAA.
 
-Só peças do autor (CHAT_AUTHOR_ONLY_RESULTS): com a ficha na resposta, pergunta-se ao
+Só peças do autor: com a ficha na resposta, pergunta-se ao
 modelo se o visitante quer só as obras desse autor (build_author_only_prompt). As
 mensagens de COM_AUTOR têm de receber «A»; as de NAO_SO_DO_AUTOR dizem o nome de um autor
 do museu mas pedem também, ou só, peças de outros, e não podem receber «A». Resultado de

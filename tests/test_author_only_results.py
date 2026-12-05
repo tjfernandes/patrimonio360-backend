@@ -1,4 +1,4 @@
-"""Só peças do autor (CHAT_AUTHOR_ONLY_RESULTS): com a ficha do autor na resposta e o
+"""Só peças do autor: com a ficha do autor na resposta e o
 visitante a querer as obras dele, os cartões são só de peças desse autor, na primeira
 página e nas seguintes.
 
@@ -12,7 +12,6 @@ from __future__ import annotations
 import asyncio
 from types import SimpleNamespace
 
-from app.core.config import Settings
 from app.prompts.query_planner_prompts import build_author_only_prompt
 from app.schemas.chat import (
     ArtifactResult,
@@ -88,17 +87,19 @@ async def _no_reply(**_kwargs):
     return None
 
 
+def _opening(in_tour: int) -> str:
+    """A abertura com os números do catálogo, numa resposta só com peças de Gregório Lopes (19 na pesquisa)."""
+    return (f"O museu tem 19 peças de Gregório Lopes, {in_tour} delas nesta visita. "
+            "Os cartões mostram as primeiras 8 (as restantes estão em «Ver mais resultados»):\n\n")
+
+
 class _WithStoredSearch(_Base):
     """Um serviço cuja resposta fica guardada com o pedido de pesquisa, como no chat."""
 
-    def _service_with(self, preprocess: _Preprocess, first_page: list[dict], *, catalogue=CATALOGO, flag: bool = True,
-                      request: dict | None = REQUEST, fail_search: bool = False, follow_up: bool = False,
-                      new_answer: bool = False, all_cards: bool = False, llm=None, counts: bool = False, fill_page: bool = False):
-        service = self._service(self._settings(CHAT_AUTHOR_CARD=True, CHAT_AUTHOR_ONLY_RESULTS=flag, CHAT_RETRIEVAL_RESULTS_PAGE_SIZE=8,
-                                               CHAT_AUTHOR_ONLY_FILL_PAGE=fill_page,
-                                               CHAT_AUTHOR_CARD_FOLLOW_UP=follow_up, CHAT_AUTHOR_ONLY_NEW_ANSWER=new_answer,
-                                               CHAT_ANSWER_ALL_CARDS=all_cards, CHAT_COMPACT_ANSWER_CONTEXT=True,
-                                               CHAT_AUTHOR_ANSWER_COUNTS=counts), llm=llm)
+    def _service_with(self, preprocess: _Preprocess, first_page: list[dict], *, catalogue=CATALOGO,
+                      request: dict | None = REQUEST, fail_search: bool = False, all_cards: bool = False, llm=None):
+        service = self._service(self._settings(CHAT_RETRIEVAL_RESULTS_PAGE_SIZE=8, CHAT_ANSWER_ALL_CARDS=all_cards,
+                                               CHAT_COMPACT_ANSWER_CONTEXT=True), llm=llm)
         service._preprocess_llm_service = preprocess
         service.opensearch_gateway = _SearchGateway(catalogue, fail_search=fail_search)
         service._generate_results_page_reply = _no_reply
@@ -141,18 +142,6 @@ class _WithStoredSearch(_Base):
 
 
 class TestAuthorOnlyResults(_WithStoredSearch):
-    def test_off_by_default_the_cards_stay(self) -> None:
-        self.assertFalse(Settings(_env_file=None).CHAT_AUTHOR_ONLY_RESULTS)
-        preprocess = _Preprocess("A")
-        service = self._service_with(preprocess, CATALOGO[:8], flag=False)
-        response = self._ask(service)
-        self.assertEqual(response.author.name, "Gregório Lopes")
-        self.assertEqual([card.artifact_id for card in response.artifact_results], [doc["artifact_id"] for doc in CATALOGO[:8]])
-        self.assertEqual((response.results_total, response.results_has_more), (1000, True))
-        self.assertEqual(len(preprocess.prompts), 1)
-        self.assertEqual(service.opensearch_gateway.search_calls, [])
-        self.assertNotIn("creator_ids", self._stored_request(service, response)["filters"])
-
     def test_only_the_authors_pieces_on_the_first_page(self) -> None:
         preprocess = _Preprocess("A")
         service = self._service_with(preprocess, CATALOGO[:8])   # l1 o1 l2 o2 l3 o3 l4 o4
@@ -161,7 +150,8 @@ class TestAuthorOnlyResults(_WithStoredSearch):
         self.assertEqual([card.artifact_id for card in response.artifact_results], ["l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8"])
         self.assertTrue(all(card.creator_ids == ["a:lopes"] for card in response.artifact_results))
         self.assertEqual((response.results_total, response.results_has_more, response.results_page_size), (19, True, 8))
-        self.assertEqual(response.reply, "texto da resposta")
+        # sem modelo para a escrever de novo, a resposta fica; à frente vão os números do catálogo
+        self.assertEqual(response.reply, _opening(4) + "texto da resposta")
         self.assertEqual(response.author.name, "Gregório Lopes")
         # miniaturas e alvos de navegação dos cartões que saíram saem com eles
         self.assertEqual([match.artifact_id for match in response.image_matches], ["l1", "l2", "l3", "l4"])
@@ -216,37 +206,28 @@ class TestAuthorOnlyResults(_WithStoredSearch):
         # a primeira página trazia peças dele que a pesquisa só daria mais à frente (l12 e l15)
         service = self._service_with(_Preprocess("A"), [LOPES[11], OUTROS[0], LOPES[14], LOPES[0]])
         response = self._ask(service)
-        # eram quatro cartões: os três dele ficam e o lugar do outro é para a peça seguinte dele
-        self.assertEqual([card.artifact_id for card in response.artifact_results], ["l12", "l15", "l1", "l2"])
+        # os três dele ficam à frente e a página enche-se com as peças seguintes dele
+        self.assertEqual([card.artifact_id for card in response.artifact_results], ["l12", "l15", "l1", "l2", "l3", "l4", "l5", "l6"])
         self.assertEqual((response.results_total, response.results_has_more), (19, True))
         second = self._page(service, response, 2)
-        self.assertEqual([card.artifact_id for card in second.artifact_results], [f"l{n}" for n in range(3, 11)])
+        self.assertEqual([card.artifact_id for card in second.artifact_results], ["l7", "l8", "l9", "l10", "l11", "l13", "l14", "l16"])
         third = self._page(service, response, 3)
-        self.assertEqual([card.artifact_id for card in third.artifact_results], ["l11", "l13", "l14", "l16", "l17", "l18", "l19"])
+        self.assertEqual([card.artifact_id for card in third.artifact_results], ["l17", "l18", "l19"])
         self.assertFalse(third.results_has_more)
 
-    def test_a_page_the_model_left_short_is_not_filled(self) -> None:
-        # o modelo escolheu três cartões, todos dele: ficam os três, e as outras peças dele vêm em «ver mais»
+    def test_a_short_page_is_filled_with_the_authors_pieces(self) -> None:
+        # o modelo escolheu três cartões, todos dele: os três primeiro, depois as peças dele que vêm a seguir na pesquisa
         service = self._service_with(_Preprocess("A"), LOPES[:3])
-        response = self._ask(service)
-        self.assertEqual([card.artifact_id for card in response.artifact_results], ["l1", "l2", "l3"])
-        self.assertEqual((response.results_total, response.results_has_more), (19, True))
-        self.assertEqual([card.artifact_id for card in self._page(service, response, 2).artifact_results], [f"l{n}" for n in range(4, 12)])
-
-    def test_with_fill_page_a_short_page_is_filled_with_the_authors_pieces(self) -> None:
-        # CHAT_AUTHOR_ONLY_FILL_PAGE: os três escolhidos primeiro, depois as peças dele que vêm a seguir na pesquisa
-        self.assertFalse(Settings(_env_file=None).CHAT_AUTHOR_ONLY_FILL_PAGE)
-        service = self._service_with(_Preprocess("A"), LOPES[:3], fill_page=True)
         response = self._ask(service)
         self.assertEqual([card.artifact_id for card in response.artifact_results], [f"l{n}" for n in range(1, 9)])
         self.assertEqual((response.results_total, response.results_has_more), (19, True))
         self.assertEqual(len(response.image_matches), 3)   # as miniaturas dos que entram vêm da pesquisa (aqui sem imagens)
         self.assertEqual([card.artifact_id for card in self._page(service, response, 2).artifact_results], [f"l{n}" for n in range(9, 17)])
 
-    def test_with_fill_page_an_author_with_few_pieces_shows_them_all(self) -> None:
+    def test_an_author_with_few_pieces_shows_them_all(self) -> None:
         # «obras de Machado de Castro»: a escolha deixou 2 das 3 peças dele; a 3.ª não fica sozinha em «ver mais»
         few = [_doc("m1", "a:lopes"), _doc("m2", "a:lopes"), _doc("m3", "a:lopes")]
-        service = self._service_with(_Preprocess("A"), few[:2], catalogue=few + OUTROS, fill_page=True)
+        service = self._service_with(_Preprocess("A"), few[:2], catalogue=few + OUTROS)
         response = self._ask(service)
         self.assertEqual([card.artifact_id for card in response.artifact_results], ["m1", "m2", "m3"])
         self.assertEqual((response.results_total, response.results_has_more), (3, False))
@@ -320,18 +301,11 @@ RESOLVED = {**REQUEST, "resolved_query": "obras do Gregório Lopes", "resolved_q
 
 
 class TestAuthorCardOnFollowUp(_WithStoredSearch):
-    """CHAT_AUTHOR_CARD_FOLLOW_UP: o seguimento não diz o nome; o pedido resolvido diz."""
-
-    def test_off_by_default_a_follow_up_has_no_card(self) -> None:
-        self.assertFalse(Settings(_env_file=None).CHAT_AUTHOR_CARD_FOLLOW_UP)
-        preprocess = _Preprocess("A")
-        response = self._ask(self._service_with(preprocess, CATALOGO[:8], request=RESOLVED), FOLLOW_UP)
-        self.assertIsNone(response.author)
-        self.assertEqual(preprocess.prompts, [])
+    """O seguimento não diz o nome; o pedido resolvido diz."""
 
     def test_the_author_of_the_resolved_request_gets_the_card_and_only_his_pieces(self) -> None:
         preprocess = _Preprocess("A")
-        service = self._service_with(preprocess, CATALOGO[:8], request=RESOLVED, follow_up=True)
+        service = self._service_with(preprocess, CATALOGO[:8], request=RESOLVED)
         response = self._ask(service, FOLLOW_UP)
         self.assertEqual(response.author.name, "Gregório Lopes")
         self.assertEqual([card.artifact_id for card in response.artifact_results], ["l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8"])
@@ -346,7 +320,7 @@ class TestAuthorCardOnFollowUp(_WithStoredSearch):
     def test_a_message_that_names_an_author_never_uses_the_resolved_request(self) -> None:
         preprocess = _Preprocess("A")
         request = {**REQUEST, "resolved_query": "obras de Eça de Queirós"}
-        service = self._service_with(preprocess, CATALOGO[:8], request=request, follow_up=True)
+        service = self._service_with(preprocess, CATALOGO[:8], request=request)
         response = self._ask(service)   # «Mostra-me obras de Gregório Lopes.»
         self.assertEqual(response.author.name, "Gregório Lopes")
         self.assertIn("«Mostra-me obras de Gregório Lopes.»", preprocess.prompts[0])
@@ -361,7 +335,7 @@ class TestAuthorCardOnFollowUp(_WithStoredSearch):
         for request in cases:
             with self.subTest(resolved=(request or {}).get("resolved_query")):
                 preprocess = _Preprocess("A")
-                response = self._ask(self._service_with(preprocess, CATALOGO[:8], request=request, follow_up=True), FOLLOW_UP)
+                response = self._ask(self._service_with(preprocess, CATALOGO[:8], request=request), FOLLOW_UP)
                 self.assertIsNone(response.author)
                 self.assertEqual(preprocess.prompts, [])
 
@@ -372,7 +346,7 @@ class TestAuthorCardOnFollowUp(_WithStoredSearch):
                 return SimpleNamespace(parsed_json={"resposta": "B"})
 
         preprocess = _NotAnArtist()
-        response = self._ask(self._service_with(preprocess, CATALOGO[:8], request=RESOLVED, follow_up=True), FOLLOW_UP)
+        response = self._ask(self._service_with(preprocess, CATALOGO[:8], request=RESOLVED), FOLLOW_UP)
         self.assertIsNone(response.author)
         self.assertEqual(len(preprocess.prompts), 1)
 
@@ -391,21 +365,14 @@ class _Writer:
 
 
 class TestAuthorOnlyNewAnswer(_WithStoredSearch):
-    """CHAT_AUTHOR_ONLY_NEW_ANSWER: os cartões mudaram, a resposta escreve-se outra vez sobre os que ficam."""
-
-    def test_off_by_default_the_text_stays(self) -> None:
-        self.assertFalse(Settings(_env_file=None).CHAT_AUTHOR_ONLY_NEW_ANSWER)
-        writer = _Writer()
-        response = self._ask(self._service_with(_Preprocess("A"), CATALOGO[:8], llm=writer))
-        self.assertEqual(response.reply, "texto da resposta")
-        self.assertEqual(writer.prompts, [])
+    """Os cartões mudaram, a resposta escreve-se outra vez sobre os que ficam."""
 
     def test_the_answer_is_written_again_about_the_cards_that_stay(self) -> None:
         writer = _Writer()
-        service = self._service_with(_Preprocess("A"), CATALOGO[:8], new_answer=True, llm=writer)   # l1 o1 l2 o2 l3 o3 l4 o4
+        service = self._service_with(_Preprocess("A"), CATALOGO[:8], llm=writer)   # l1 o1 l2 o2 l3 o3 l4 o4
         response = self._ask(service)
         self.assertEqual([card.artifact_id for card in response.artifact_results], ["l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8"])
-        self.assertEqual(response.reply, "Encontrei oito obras de Gregório Lopes.")
+        self.assertEqual(response.reply, _opening(4) + "Encontrei oito obras de Gregório Lopes.")
         prompt = writer.prompts[0]
         self.assertIn("PERGUNTA: Mostra-me obras de Gregório Lopes.", prompt)
         for number in range(1, 9):
@@ -416,23 +383,23 @@ class TestAuthorOnlyNewAnswer(_WithStoredSearch):
 
     def test_cards_that_did_not_change_keep_their_text(self) -> None:
         writer = _Writer()
-        response = self._ask(self._service_with(_Preprocess("A"), LOPES[:8], new_answer=True, llm=writer))
-        self.assertEqual(response.reply, "texto da resposta")
+        response = self._ask(self._service_with(_Preprocess("A"), LOPES[:8], llm=writer))
+        self.assertEqual(response.reply, _opening(8) + "texto da resposta")
         self.assertEqual(writer.prompts, [])
 
     def test_a_failing_writer_keeps_the_old_text(self) -> None:
         for writer in (_Writer(None), _Writer("")):
             with self.subTest(text=writer.text):
-                response = self._ask(self._service_with(_Preprocess("A"), CATALOGO[:8], new_answer=True, llm=writer))
-                self.assertEqual(response.reply, "texto da resposta")
+                response = self._ask(self._service_with(_Preprocess("A"), CATALOGO[:8], llm=writer))
+                self.assertEqual(response.reply, _opening(4) + "texto da resposta")
                 self.assertEqual(len(response.artifact_results), 8)
 
     def test_with_all_cards_the_new_text_names_every_card(self) -> None:
         writer = _Writer("Encontrei obras dele: **Peça l1**, a peça inv l2 e **Peça l3**.")
-        service = self._service_with(_Preprocess("A"), CATALOGO[:8], new_answer=True, all_cards=True, llm=writer)
+        service = self._service_with(_Preprocess("A"), CATALOGO[:8], all_cards=True, llm=writer)
         response = self._ask(service)
         self.assertIn("fala de todas as peças dos cartões", writer.prompts[0])
-        self.assertTrue(response.reply.startswith("Encontrei obras dele: **Peça l1**, a peça inv l2 e **Peça l3**."))
+        self.assertTrue(response.reply.startswith(_opening(4) + "Encontrei obras dele: **Peça l1**, a peça inv l2 e **Peça l3**."))
         self.assertTrue(response.reply.endswith(
             "Nos cartões estão também: **Peça l4** (inv l4), **Peça l5** (inv l5), **Peça l6** (inv l6), "
             "**Peça l7** (inv l7), **Peça l8** (inv l8)."))
@@ -442,16 +409,11 @@ SEQUEIRA_CARD = ChatAuthorCard(name="Sequeira, Domingos António de", artifact_c
 
 
 class TestAuthorAnswerCounts(_WithStoredSearch):
-    """CHAT_AUTHOR_ANSWER_COUNTS: a abertura diz os números do catálogo, não os da AMÁLIA."""
+    """A abertura diz os números do catálogo, não os da AMÁLIA."""
 
-    def _opening(self, text: str, *, author=SEQUEIRA_CARD, total: int = 109, shown: int = 8, language: str = "pt", flag: bool = True) -> str:
-        service = self._service(self._settings(CHAT_AUTHOR_ANSWER_COUNTS=flag))
+    def _opening(self, text: str, *, author=SEQUEIRA_CARD, total: int = 109, shown: int = 8, language: str = "pt") -> str:
+        service = self._service(self._settings())
         return service._author_answer_with_counts(text, author=author, total=total, shown=shown, language=language)
-
-    def test_off_by_default(self) -> None:
-        self.assertFalse(Settings(_env_file=None).CHAT_AUTHOR_ANSWER_COUNTS)
-        text = "Encontrei 2 peças de Domingos António de Sequeira nesta visita virtual:\n\n1. **Autoretrato** – cabeça de um jovem."
-        self.assertEqual(self._opening(text, flag=False), text)
 
     def test_the_sentence_before_the_list_gives_way_to_the_catalogue_numbers(self) -> None:
         wrote = ("Encontrei 2 peças de Domingos António de Sequeira nesta visita virtual:\n\n"
@@ -503,14 +465,13 @@ class TestAuthorAnswerCounts(_WithStoredSearch):
         self.assertEqual(self._opening(""), "")
 
     def test_the_author_answer_opens_with_the_numbers(self) -> None:
-        response = self._ask(self._service_with(_Preprocess("A"), CATALOGO[:8], counts=True))
+        response = self._ask(self._service_with(_Preprocess("A"), CATALOGO[:8]))
         # 19 peças na pesquisa só dele; 4 dos cartões têm alvo de navegação
-        self.assertEqual(response.reply, "O museu tem 19 peças de Gregório Lopes, 4 delas nesta visita. "
-                                         "Os cartões mostram as primeiras 8 (as restantes estão em «Ver mais resultados»):\n\ntexto da resposta")
+        self.assertEqual(response.reply, _opening(4) + "texto da resposta")
         self.assertEqual(len(response.artifact_results), 8)
         self.assertTrue(response.results_has_more)
 
     def test_when_the_visitor_wants_other_authors_too_the_text_stays(self) -> None:
-        response = self._ask(self._service_with(_Preprocess("B"), CATALOGO[:8], counts=True))
+        response = self._ask(self._service_with(_Preprocess("B"), CATALOGO[:8]))
         self.assertEqual(response.reply, "texto da resposta")
 

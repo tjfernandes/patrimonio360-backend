@@ -1,4 +1,4 @@
-"""Autor decidido antes da resposta (CHAT_AUTHOR_BEFORE_ANSWER): a ficha do autor e
+"""Autor decidido antes da resposta: a ficha do autor e
 «só peças do autor» resolvem-se com os cartões já escolhidos e antes de a AMÁLIA
 escrever. O texto escreve-se uma vez, sobre os cartões que ficam, e o que o
 visitante vê a ser escrito é o texto final.
@@ -11,7 +11,6 @@ import asyncio
 import json
 from types import SimpleNamespace
 
-from app.core.config import Settings
 from app.schemas.chat import ChatAuthorCard, ResponseFormatObject
 from app.services.llm_service import LLMResponse
 from tests.test_author_only_results import CATALOGO, _SearchGateway
@@ -59,10 +58,9 @@ class _FlowGateway(_SearchGateway):
 class _Flow(_Base):
     """A pesquisa de texto de ponta a ponta, com o streaming ligado."""
 
-    def _flow(self, pre: _Pre, text: str = WROTE, *, before: bool = True, **settings):
+    def _flow(self, pre: _Pre, text: str = WROTE, **settings):
         base = dict(
-            CHAT_AUTHOR_CARD=True, CHAT_AUTHOR_ONLY_RESULTS=True, CHAT_AUTHOR_ONLY_NEW_ANSWER=True, CHAT_AUTHOR_ANSWER_COUNTS=True,
-            CHAT_AUTHOR_BEFORE_ANSWER=before, CHAT_MODEL_SELECTS_CARDS=True, CHAT_PRESELECT_CARDS=True,
+            CHAT_MODEL_SELECTS_CARDS=True, CHAT_PRESELECT_CARDS=True,
             CHAT_COMPACT_ANSWER_CONTEXT=True, CHAT_ROUTER_MODE="deterministic", CHAT_STREAM_FINAL_ANSWER=True,
             CHAT_RETRIEVAL_RESULTS_PAGE_SIZE=8,
         )
@@ -97,9 +95,6 @@ class _Flow(_Base):
 class TestAuthorBeforeAnswer(_Flow):
     ALL = [f"doc_{n}" for n in range(1, 9)]
 
-    def test_off_by_default(self) -> None:
-        self.assertFalse(Settings(_env_file=None).CHAT_AUTHOR_BEFORE_ANSWER)
-
     def test_the_text_is_written_once_about_the_authors_cards(self) -> None:
         pre = _Pre(cards=self.ALL)
         service, llm = self._flow(pre)
@@ -127,28 +122,9 @@ class TestAuthorBeforeAnswer(_Flow):
         self.assertEqual([a["artifact_id"] for a in service.query_logger.events[-1]["shown_artifacts"]],
                          ["l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8"])
 
-    def test_flag_off_the_text_changes_when_the_cards_arrive(self) -> None:
-        # o comportamento de antes, que a flag corrige: duas escritas, e o texto visto não é o final
-        service, llm = self._flow(_Pre(cards=self.ALL), before=False)
-        response, streamed = self._ask(service)
-        self.assertEqual(len(llm.prompts), 2)
-        self.assertEqual(streamed, WROTE)
-        self.assertNotEqual(streamed, response.reply)
-        self.assertEqual(response.reply, f"{OPENING}\n\n{LIST}")
-
-    def test_cards_already_only_of_the_author_get_the_opening_too(self) -> None:
-        pre = _Pre(cards=["doc_1", "doc_3", "doc_5"])
-        service, llm = self._flow(pre)
-        response, streamed = self._ask(service)
-        self.assertEqual([card.artifact_id for card in response.artifact_results], ["l1", "l2", "l3"])
-        self.assertEqual(len(llm.prompts), 1)
-        opening = "O museu tem 19 peças de Gregório Lopes. Os cartões mostram as primeiras 3 (as restantes estão em «Ver mais resultados»):"
-        self.assertEqual(response.reply, f"{opening}\n\n{LIST}")
-        self.assertEqual(streamed, response.reply)
-
-    def test_with_fill_page_the_answer_is_written_about_the_full_page(self) -> None:
-        # CHAT_AUTHOR_ONLY_FILL_PAGE: a escolha deixou três cartões; a página enche-se antes de a AMÁLIA escrever
-        service, llm = self._flow(_Pre(cards=["doc_1", "doc_3", "doc_5"]), CHAT_AUTHOR_ONLY_FILL_PAGE=True)
+    def test_a_short_choice_is_filled_and_the_answer_is_written_about_the_full_page(self) -> None:
+        # a escolha deixou três cartões, todos do autor; a página enche-se com peças dele antes de a AMÁLIA escrever
+        service, llm = self._flow(_Pre(cards=["doc_1", "doc_3", "doc_5"]))
         response, streamed = self._ask(service)
         self.assertEqual([card.artifact_id for card in response.artifact_results], [f"l{n}" for n in range(1, 9)])
         self.assertEqual(len(llm.prompts), 1)
@@ -195,14 +171,27 @@ class TestAuthorBeforeAnswer(_Flow):
     def test_when_the_answer_chooses_the_cards_the_step_stays_after_it(self) -> None:
         # sem escolha do pré-processamento é a AMÁLIA que escolhe os cartões ao escrever: só depois se conhecem
         service, llm = self._flow(_Pre(cards=None), f"{WROTE}\n\n[[cartões: doc_1, doc_2, doc_3]]")
+        chose = llm.text
+
+        async def writes_again(**kwargs):   # a resposta nova, sobre os cartões que ficam, pede-se sem streaming
+            llm.text = "Encontrei 8 peças de Gregório Lopes:\n\n" + LIST
+            try:
+                return await _FinalLLM.generate(llm, **kwargs)
+            finally:
+                llm.text = chose
+
+        llm.generate = writes_again
         response, streamed = self._ask(service)
         self.assertIsNone(getattr(service, "_author_decided_query_ids", None))
         self.assertEqual(response.author.name, "Gregório Lopes")
-        self.assertEqual([card.artifact_id for card in response.artifact_results], ["l1", "l2", "l3"])
-        # o passo de depois, como sempre: a abertura entra no fim, por cima do que se viu a ser escrito
+        # os três que ela escolheu ficam à frente, e a página enche-se com as peças seguintes dele
+        self.assertEqual([card.artifact_id for card in response.artifact_results], [f"l{n}" for n in range(1, 9)])
+        # o passo de depois: os cartões mudaram, a resposta escreve-se outra vez sobre os que ficam, e a
+        # abertura entra no fim, por cima do que se viu a ser escrito
         self.assertEqual(streamed.rstrip(), WROTE)
-        self.assertTrue(response.reply.startswith("O museu tem 19 peças de Gregório Lopes."))
-        self.assertEqual(len(llm.prompts), 1)
+        self.assertEqual(len(llm.prompts), 2)
+        self.assertIn("inv l8", llm.prompts[1])
+        self.assertEqual(response.reply, f"{OPENING}\n\n{LIST}")
 
     def test_a_failing_author_search_keeps_the_cards_and_writes_once(self) -> None:
         service, llm = self._flow(_Pre(cards=self.ALL))
@@ -243,7 +232,7 @@ class TestOpeningStream(_Base):
     }
 
     def _stream(self, text: str, size: int) -> tuple[str, str]:
-        service = self._service(self._settings(CHAT_AUTHOR_ANSWER_COUNTS=True))
+        service = self._service(self._settings())
         opening = service._author_counts_opening(author=LOPES_CARD, total=19, shown=8, language="pt")
         sent: list[str] = []
 
@@ -277,7 +266,7 @@ class TestOpeningStream(_Base):
         self.assertNotIn("Encontrei 4 peças", streamed)
 
     def test_a_retry_starts_again_from_the_opening(self) -> None:
-        service = self._service(self._settings(CHAT_AUTHOR_ANSWER_COUNTS=True))
+        service = self._service(self._settings())
         attempts: list[list[str]] = []
 
         def factory():

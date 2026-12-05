@@ -103,7 +103,7 @@ def build_request_completion_prompt(*, history_lines: list[str], message: str) -
     )
 
 def build_author_name_prompt(*, message: str, words: str) -> str:
-    """Ficha do autor (CHAT_AUTHOR_CARD): `words` são as palavras da mensagem que
+    """Ficha do autor: `words` são as palavras da mensagem que
     estão no nome de um autor das peças mostradas. São o nome de um artista?
     Só a resposta A junta a ficha.
 
@@ -190,7 +190,7 @@ def build_implicit_artifact_prompt(*, entities: list[dict], open_piece: dict | N
 
 
 def build_focused_author_prompt(*, message: str, title: str, author: str, previous: str | None = None) -> str:
-    """Autor da peça em foco (CHAT_FOCUSED_ARTIFACT_AUTHOR): o visitante tem uma
+    """Autor da peça em foco: o visitante tem uma
     peça à frente (a que o minichat mostra) e a mensagem não diz nome nenhum.
     Pede as outras obras de quem a fez? Só a resposta A troca o pedido por
     «obras de <autor da peça>».
@@ -239,7 +239,7 @@ def build_focused_author_prompt(*, message: str, title: str, author: str, previo
 
 
 def build_author_only_prompt(*, message: str, words: str) -> str:
-    """Só peças do autor (CHAT_AUTHOR_ONLY_RESULTS): a mensagem diz o nome de um
+    """Só peças do autor: a mensagem diz o nome de um
     artista (`words`, já confirmado por build_author_name_prompt). O visitante
     quer só as obras dele? Só a resposta A restringe os cartões ao autor.
 
