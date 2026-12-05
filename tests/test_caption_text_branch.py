@@ -156,18 +156,11 @@ class TestCaptionBranch(unittest.TestCase):
         service = self.build(gateway=gateway, CAPTION_TEXT_INDEX="caps")
         self.assertIsNone(fuse(service, [art_doc("A1")]))
 
-    def test_uncovered_museum_flag_off_never_counts(self) -> None:
-        gateway = CaptionGateway(image_hits=[img_hit("A2", "i2", 0.9)], caption_hits=[], caption_count=0)
-        service = self.build(gateway=gateway, CAPTION_TEXT_INDEX="caps")
-        self.assertIsNone(fuse(service, [art_doc("A1")]))
-        self.assertEqual(gateway.count_calls, [])
-        self.assertEqual(gateway.search_calls, [])
-
     def test_uncovered_museum_skips_captions_and_runs_text_to_image(self) -> None:
         gateway = CaptionGateway(image_hits=[img_hit("A2", "i2", 0.9)], caption_hits=[], caption_count=0)
         provider = CaptionProvider()
         service = self.build(
-            gateway=gateway, provider=provider, CAPTION_TEXT_INDEX="caps", CAPTION_TEXT_UNCOVERED_MUSEUM_T2I=True
+            gateway=gateway, provider=provider, CAPTION_TEXT_INDEX="caps"
         )
         outcome = fuse(service, [art_doc("A1"), art_doc("A2")])
         self.assertEqual([d["artifact_id"] for d in outcome.docs], ["A2", "A1"])
@@ -186,7 +179,7 @@ class TestCaptionBranch(unittest.TestCase):
         gateway = CaptionGateway(
             image_hits=[img_hit("A7", "i7", 0.9)], caption_hits=[cap_hit("A2")], caption_count=0,
         )
-        service = self.build(gateway=gateway, CAPTION_TEXT_INDEX="caps", CAPTION_TEXT_UNCOVERED_MUSEUM_T2I=True)
+        service = self.build(gateway=gateway, CAPTION_TEXT_INDEX="caps")
         fuse(service, [art_doc("A1"), art_doc("A2")])
         self.assertEqual(gateway.caption_calls, [])
         # as legendas do museu foram indexadas entretanto
@@ -200,7 +193,7 @@ class TestCaptionBranch(unittest.TestCase):
 
     def test_covered_museum_without_caption_hits_keeps_baseline(self) -> None:
         gateway = CaptionGateway(image_hits=[img_hit("A2", "i2", 0.9)], caption_hits=[], caption_count=40)
-        service = self.build(gateway=gateway, CAPTION_TEXT_INDEX="caps", CAPTION_TEXT_UNCOVERED_MUSEUM_T2I=True)
+        service = self.build(gateway=gateway, CAPTION_TEXT_INDEX="caps")
         self.assertIsNone(fuse(service, [art_doc("A1")]))
         self.assertIsNone(fuse(service, [art_doc("A1")]))
         self.assertEqual(len(gateway.count_calls), 1)   # «tem legendas» conta-se uma vez
@@ -211,19 +204,18 @@ class TestCaptionBranch(unittest.TestCase):
         gateway = CaptionGateway(
             image_hits=[img_hit("A7", "i7", 0.9)], caption_hits=[cap_hit("A2")], count_error=RuntimeError("down"),
         )
-        service = self.build(gateway=gateway, CAPTION_TEXT_INDEX="caps", CAPTION_TEXT_UNCOVERED_MUSEUM_T2I=True)
+        service = self.build(gateway=gateway, CAPTION_TEXT_INDEX="caps")
         outcome = fuse(service, [art_doc("A1"), art_doc("A2")])
         self.assertEqual([d["artifact_id"] for d in outcome.docs], ["A2", "A1"])
         self.assertEqual(len(gateway.caption_calls), 1)
         self.assertEqual(gateway.search_calls, [])
 
-    def test_query_instruction_only_with_the_flag(self) -> None:
-        for flag, expected in ((False, {}), (True, {"as_query": True})):
-            gateway = CaptionGateway(caption_hits=[cap_hit("A2")])
-            provider = CaptionProvider()
-            service = self.build(gateway=gateway, provider=provider, CAPTION_TEXT_INDEX="caps", CAPTION_TEXT_QUERY_INSTRUCTION=flag)
-            fuse(service, [art_doc("A1"), art_doc("A2")])
-            self.assertEqual(provider.text_kwargs, expected)
+    def test_the_question_goes_with_the_query_instruction(self) -> None:
+        gateway = CaptionGateway(caption_hits=[cap_hit("A2")])
+        provider = CaptionProvider()
+        service = self.build(gateway=gateway, provider=provider, CAPTION_TEXT_INDEX="caps")
+        fuse(service, [art_doc("A1"), art_doc("A2")])
+        self.assertEqual(provider.text_kwargs, {"as_query": True})
 
     def test_other_museums_and_duplicates_are_dropped(self) -> None:
         gateway = CaptionGateway(
@@ -238,7 +230,6 @@ class TestCaptionBranch(unittest.TestCase):
     def test_settings_validate_mode(self) -> None:
         self.assertEqual(Settings(_env_file=None, CAPTION_TEXT_MODE=" ADD ").CAPTION_TEXT_MODE, "add")
         self.assertEqual(Settings(_env_file=None).CAPTION_TEXT_INDEX, "")
-        self.assertFalse(Settings(_env_file=None).CAPTION_TEXT_UNCOVERED_MUSEUM_T2I)
         with self.assertRaises(ValueError):
             Settings(_env_file=None, CAPTION_TEXT_MODE="both")
 

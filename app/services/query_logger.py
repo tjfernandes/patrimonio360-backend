@@ -45,7 +45,7 @@ class QueryLogger:
         if not self.enabled:
             return
         try:
-            payload = self._compact_vectors(event) if self.settings.QUERY_LOG_COMPACT_VECTORS else event
+            payload = self._compact_vectors(event)
             line = json.dumps(payload, ensure_ascii=False, default=str)
         except Exception:
             logger.warning(

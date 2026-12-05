@@ -91,6 +91,12 @@ desse caminho. A classificação foi feita flag a flag, mas sem correr o backend
   segue a ordem da visita, e com poucas paragens a resposta é a de «não há percurso». Uma instalação sem o índice
   das paragens (`ROUTE_STOPS_INDEX`) não foi testada: já não há flag para desligar os percursos nela.
 
+- **As legendas, a imagem com texto e os registos** (4): `CAPTION_TEXT_QUERY_INSTRUCTION`,
+  `CAPTION_TEXT_UNCOVERED_MUSEUM_T2I`, `MULTIMODAL_JOINT_IMAGE_TEXT_ENABLED` e `QUERY_LOG_COMPACT_VECTORS` passaram a
+  comportamento fixo: a pergunta vai às legendas com a instrução «query» do modelo de embeddings, um museu sem
+  legendas no índice usa o texto→imagem, a pesquisa com imagem e texto corre o ramo conjunto, e os registos das
+  perguntas guardam os vetores em forma compacta. Nenhum modelo, índice ou peso mudou.
+
 As contagens e as listas abaixo são as de 2026-12-05, antes destas saídas.
 
 ## 1. Passar a comportamento fixo (53)

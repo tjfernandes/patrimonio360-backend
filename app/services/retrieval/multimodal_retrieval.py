@@ -203,7 +203,7 @@ class MultimodalTextRetrieval:
         query_image_bytes: bytes | None = None,
     ) -> MultimodalFusionOutcome | None:
         """Etapa 8 — imagem+texto: i2i (principal) + joint imagem+texto (quando
-        MULTIMODAL_JOINT_IMAGE_TEXT_ENABLED e há bytes da imagem) + t2i (quando
+        há bytes da imagem) + t2i (quando
         o texto tem componente visual) + artifact_search documental, fundidos
         por artifact_id. Filtros estruturados conhecidos (temporal) aplicam-se
         como FILTROS: no ramo de artefactos via `_temporal_interval` e,
@@ -229,10 +229,7 @@ class MultimodalTextRetrieval:
         # Corre APENAS com imagem E texto reais (o gate do chamador já exige
         # texto não vazio). Nunca degrada para embedding só-imagem/só-texto: se
         # os bytes não estão disponíveis, o ramo é ignorado e fica anotado.
-        joint_enabled = bool(
-            getattr(self.settings, "MULTIMODAL_JOINT_IMAGE_TEXT_ENABLED", False)
-        )
-        if joint_enabled and (message_text or "").strip() and query_image_bytes:
+        if (message_text or "").strip() and query_image_bytes:
             joint_started = time.monotonic()
             joint_diag: dict[str, Any] = {}
             joint_k = int(
@@ -278,7 +275,7 @@ class MultimodalTextRetrieval:
                 (time.monotonic() - joint_started) * 1000, 1
             )
             diagnostics[JOINT_IMAGE_TEXT_BRANCH] = joint_diag
-        elif joint_enabled:
+        else:
             diagnostics[JOINT_IMAGE_TEXT_BRANCH] = {"skipped": "no_query_image_bytes"}
 
         # --- embeddings dos ramos textuais (t2i opcional; documental sempre) --
@@ -667,15 +664,15 @@ class MultimodalTextRetrieval:
         return hits, diag
 
     async def _caption_index_lacks_museum(self, *, index: str, museum_id: str | None, trace_id: str) -> bool:
-        """True quando o índice das legendas não tem nenhuma peça do museu
-        (CAPTION_TEXT_UNCOVERED_MUSEUM_T2I). Em caso de erro na contagem
+        """True quando o índice das legendas não tem nenhuma peça do museu:
+        o ramo das legendas é saltado e corre o texto→imagem. Em caso de erro na contagem
         responde False: o ramo das legendas corre como sempre.
 
         «Tem legendas» fica em memória até reiniciar; «não tem» volta a ser
         verificado ao fim de alguns minutos, para o museu passar a usar as
         legendas quando forem indexadas sem ser preciso reiniciar.
         """
-        if not museum_id or not bool(getattr(self.settings, "CAPTION_TEXT_UNCOVERED_MUSEUM_T2I", False)):
+        if not museum_id:
             return False
         key = (index, museum_id)
         if key in self._caption_covered:
@@ -712,12 +709,9 @@ class MultimodalTextRetrieval:
         diag: dict[str, Any] = {"index": index, "size": size, "knn_k": knn_k}
         started = time.monotonic()
         try:
-            if bool(getattr(self.settings, "CAPTION_TEXT_QUERY_INSTRUCTION", False)):
-                # a pergunta escrita com a instrução «query» do modelo, como no ramo das fichas
-                embedding = await self.embeddings.embed_text(query_text, as_query=True)
-                diag["as_query"] = True
-            else:
-                embedding = await self.embeddings.embed_text(query_text)
+            # a pergunta escrita com a instrução «query» do modelo, como no ramo das fichas
+            embedding = await self.embeddings.embed_text(query_text, as_query=True)
+            diag["as_query"] = True
             hits = await self.gateway.search_caption_knn(
                 index=index,
                 museum_id=museum_id,
