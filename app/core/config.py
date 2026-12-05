@@ -40,10 +40,6 @@ class Settings(BaseSettings):
     # turnos de texto do estudo o router LLM nunca produziu filters_delta e as
     # 3 vezes em que escolheu llm_only fora de saudações estava errado.
     CHAT_ROUTER_MODE: str = "llm"
-    # «Onde estou?» / «o que há nesta sala?»: resposta determinística a partir
-    # da posição na visita (metadata.tour_location enviado pelo widget) e dos
-    # ficheiros poi_tours, sem pesquisa nem LLM. Desligado = vai ao router.
-    CHAT_TOUR_LOCATION_ANSWERS: bool = False
     # Peça selecionada («Perguntar», hotspot aberto): um pedido que não é sobre ela
     # (nova pesquisa, «onde estou?») liberta-a em vez de a forçar como contexto.
     CHAT_SELECTED_ARTIFACT_AUTO_RELEASE: bool = False
@@ -57,9 +53,6 @@ class Settings(BaseSettings):
     # procuras exatas, e as regras de hoje ficam como rede quando o modelo não aponta nenhuma.
     # Medido em tests/implicit_artifact_cases.py (docs/peca-implicita-pelo-modelo.md).
     CHAT_IMPLICIT_ARTIFACT_MODEL: bool = False
-    # Com o anterior: a frase é redigida pelo LLM a partir dos factos da
-    # visita (sala e peças fixas; cartões trancados); template se falhar.
-    CHAT_TOUR_CONTEXT_LLM_WORDING: bool = False
     # Intenção explícita do frontend: ao carregar em «Ver na tour» num cartão, o
     # pedido traz metadata.intent = "describe_artifact" e a peça em
     # metadata.selected_artifact. Sem pesquisa: a ficha vai buscar-se pelo
@@ -118,9 +111,6 @@ class Settings(BaseSettings):
     # MNAA: 46 marcadas, 760 na visita). Só muda o texto dado à AMÁLIA: os cartões
     # do pré-processamento e os devolvidos ao frontend ficam como estavam.
     CHAT_IN_TOUR_FROM_NAVIGATION: bool = False
-    # F9: o nome completo de uma sala, sem mais nada no pedido, ganha à regra dos
-    # percursos («Leva-me à Capela das Albertas» vai à sala, não cria um percurso).
-    CHAT_ROOM_BEFORE_ROUTE: bool = False
     # F11: retira da resposta os rótulos dos cartões copiados à letra
     # («(Tesouro Nacional: sim)», «Na visita virtual: não»), como já se faz a [doc_N].
     CHAT_STRIP_CARD_LABELS: bool = False

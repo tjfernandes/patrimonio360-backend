@@ -144,7 +144,7 @@ logger = logging.getLogger(__name__)
 # folded (_fold_query_text: casefold, sem acentos, sem pontuacao), ancorados
 # a frase completa para nunca capturar pesquisas de objetos ("vestidos no
 # museu"). Uma cauda so e aceite se for parte do nome do museu atual.
-# «Onde estou?» e variantes (CHAT_TOUR_LOCATION_ANSWERS). Texto dobrado, sem
+# «Onde estou?» e variantes. Texto dobrado, sem
 # pontuação; a cauda só admite palavras vazias de contexto («agora», «no
 # museu»), para «onde estão os vestidos» ou «que sala tem chapéus» irem à
 # pesquisa como sempre.
@@ -4969,15 +4969,13 @@ class ChatService:
         return stripped[0].upper() + stripped[1:]
 
     def _room_request_precedes_route(self, payload: ChatMessageRequest, metadata: dict[str, Any] | None) -> bool:
-        """CHAT_ROOM_BEFORE_ROUTE: o pedido é o nome completo de uma sala da visita e
-        mais nada («Leva-me à Capela das Albertas»), por isso segue para a resposta
-        das salas em vez de criar um percurso. Qualquer palavra a mais («faz um
-        percurso pela Capela das Albertas»), um nome só meio dito ou a intenção
-        explícita do widget deixam o pedido com os percursos, como hoje.
+        """O pedido é o nome completo de uma sala da visita e mais nada («Leva-me à
+        Capela das Albertas»), por isso segue para a resposta das salas em vez de
+        criar um percurso. Qualquer palavra a mais («faz um percurso pela Capela
+        das Albertas»), um nome só meio dito ou a intenção explícita do widget
+        deixam o pedido com os percursos.
         """
-        if not bool(getattr(self.settings, "CHAT_ROOM_BEFORE_ROUTE", False)):
-            return False
-        if not self.settings.CHAT_TOUR_LOCATION_ANSWERS or self._metadata_intent(metadata) == "plan_route":
+        if self._metadata_intent(metadata) == "plan_route":
             return False
         room_query = self._match_tour_room_query(
             payload.message, museum_slug=payload.museum_slug, museum_id=self._resolve_museum_id(payload)
@@ -5720,7 +5718,7 @@ class ChatService:
         # de LLM (custava 2 chamadas remotas e inventava peças). A deteção é a
         # mesma do fallback do router: igualdade exata após fold, pelo que
         # «Olá, encontra vestidos» continua a ir ao router.
-        if self.settings.CHAT_TOUR_LOCATION_ANSWERS and requested_format.type == "text":
+        if requested_format.type == "text":
             tour_kwargs = dict(
                 payload=payload,
                 state=state,
@@ -9163,7 +9161,7 @@ class ChatService:
         Busca as fichas das peças assinaladas (ordem da visita) — ou usa as
         `docs` já vindas da pesquisa —, compõe a resposta — template, ou
         redação do LLM com os factos e os cartões trancados quando
-        CHAT_TOUR_CONTEXT_LLM_WORDING (ou `use_llm_wording`) — e fecha estado,
+        `use_llm_wording` (por omissão, redigida pelo LLM) — e fecha estado,
         log e resposta como as outras rotas.
         """
         museum_slug = payload.museum_slug
@@ -9211,7 +9209,8 @@ class ChatService:
         llm_latency_ms = 0.0
         llm_response = None
         wording = "template"
-        llm_wording = self.settings.CHAT_TOUR_CONTEXT_LLM_WORDING if use_llm_wording is None else use_llm_wording
+        # a frase é redigida pelo LLM a partir dos factos da visita, salvo quando quem chama pede o template
+        llm_wording = True if use_llm_wording is None else use_llm_wording
         if facts is not None and llm_wording:
             en = normalize_language(language) == "en"
             llm_facts = list(facts)

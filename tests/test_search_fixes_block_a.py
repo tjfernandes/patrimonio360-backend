@@ -6,7 +6,7 @@ Uma flag por correção, todas desligadas por omissão:
 - F2  CHAT_NO_CARDS_ANSWER_PROMPT: instrução própria para a pesquisa sem cartões.
 - F3  CHAT_IN_TOUR_FROM_NAVIGATION: «Na visita virtual: sim» pelos alvos de navegação.
 - F7  alias «jeronimo» retirado (dado, sem flag).
-- F9  CHAT_ROOM_BEFORE_ROUTE: o nome completo de uma sala ganha à regra dos percursos.
+- F9  o nome completo de uma sala ganha à regra dos percursos (já sem flag).
 - F11 CHAT_STRIP_CARD_LABELS: rótulos dos cartões fora da resposta.
 - F12 ROUTE_THEME_STRICT_TIME_MENTION: séculos do LLM do tema só com menção de época.
 
@@ -32,7 +32,7 @@ from tests.test_tour_location import _Base, not_a_listing
 MNAZ_POI = cards_tests.TestEndToEnd.POI_BY_MUSEUM
 FLAGS = (
     "CHAT_PRESELECT_EMPTY_IS_NONE", "CHAT_NO_CARDS_ANSWER_PROMPT", "CHAT_IN_TOUR_FROM_NAVIGATION",
-    "CHAT_ROOM_BEFORE_ROUTE", "CHAT_STRIP_CARD_LABELS", "ROUTE_THEME_STRICT_TIME_MENTION",
+    "CHAT_STRIP_CARD_LABELS", "ROUTE_THEME_STRICT_TIME_MENTION",
 )
 
 
@@ -272,7 +272,7 @@ class TestRoomBeforeRoute(_Base):
         self.stops = [route_tests._stop("a", "p4", "Sala C"), route_tests._stop("b", "p1", "Sala A", kind="object")]
 
     def _route_service(self, **flags) -> ChatService:
-        values = {"CHAT_TOUR_LOCATION_ANSWERS": True, "CHAT_ROUTE_PLANNING": True, "ROUTE_THEME_LLM": False, "ROUTE_MIN_FUSION_SCORE": 0.0}
+        values = {"CHAT_ROUTE_PLANNING": True, "ROUTE_THEME_LLM": False, "ROUTE_MIN_FUSION_SCORE": 0.0}
         values.update(flags)
         service = self._service(self._settings(**values))
         service.embedding_provider = route_tests._Embeddings()
@@ -287,7 +287,7 @@ class TestRoomBeforeRoute(_Base):
         return asyncio.run(service.handle_message(self._request(message, **kwargs)))
 
     def test_full_room_name_goes_to_the_room(self) -> None:
-        service = self._route_service(CHAT_ROOM_BEFORE_ROUTE=True)
+        service = self._route_service()
         for message in ("Leva-me à Sala da Música.", "leva-me a sala cantonal", "Take me to the Sala Cantonal"):
             with self.subTest(message=message):
                 response = self._ask(service, message)
@@ -296,15 +296,8 @@ class TestRoomBeforeRoute(_Base):
                 self.assertIsNotNone(response.tour_room)
                 self.assertEqual(service.query_logger.events[-1]["retrieval_mode"], "tour_room")
 
-    def test_flag_off_still_plans_a_route(self) -> None:
-        service = self._route_service()
-        response = self._ask(service, "Leva-me à Sala da Música.")
-        self.assertIsNone(response.tour_room)
-        self.assertIn("percurso", response.reply)
-        self.assertEqual(service.query_logger.events[-1]["retrieval_mode"], "route")
-
     def test_route_requests_stay_routes(self) -> None:
-        service = self._route_service(CHAT_ROOM_BEFORE_ROUTE=True)
+        service = self._route_service()
         cases = [
             "Faz-me um percurso pela Sala da Música",      # palavras a mais: é um percurso
             "Leva-me a ver azulejos com bichos",           # sem sala
@@ -316,7 +309,7 @@ class TestRoomBeforeRoute(_Base):
                 self.assertFalse(service._room_request_precedes_route(self._request(message), {}))
 
     def test_explicit_route_intent_wins(self) -> None:
-        service = self._route_service(CHAT_ROOM_BEFORE_ROUTE=True)
+        service = self._route_service()
         request = self._request("Sala da Música")
         self.assertTrue(service._room_request_precedes_route(request, {}))
         self.assertFalse(service._room_request_precedes_route(request, {"intent": "plan_route"}))

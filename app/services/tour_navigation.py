@@ -57,7 +57,7 @@ class TourNavigationService:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self._inventory_index: dict[str, dict[str, list[_TourNavigationEntry]]] = {}
-        # Índices por posição na visita (CHAT_TOUR_LOCATION_ANSWERS): panorama
+        # Índices por posição na visita («Onde estou?»): panorama
         # -> overlays desse panorama; sala (texto dobrado) -> overlays da sala.
         self._panorama_index: dict[str, dict[str, list[_TourNavigationEntry]]] = {}
         self._room_index: dict[str, dict[str, list[_TourNavigationEntry]]] = {}

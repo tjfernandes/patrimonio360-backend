@@ -1,4 +1,4 @@
-"""«Onde estou?» respondido a partir da visita (CHAT_TOUR_LOCATION_ANSWERS).
+"""«Onde estou?» respondido a partir da visita.
 
     python -m unittest tests.test_tour_location
 """
@@ -18,6 +18,7 @@ from app.core.config import Settings  # noqa: E402
 from app.schemas.chat import ChatMessageRequest  # noqa: E402
 from app.services.chat_service import ChatService  # noqa: E402
 from app.services.chat_session_store import ChatSessionStore  # noqa: E402
+from app.services.llm_service import LLMServiceError  # noqa: E402
 from app.services.tour_navigation import TourNavigationService  # noqa: E402
 
 POI = [
@@ -42,7 +43,13 @@ class _RouterCalled(RuntimeError):
 
 
 class _FailingLLM:
-    async def generate(self, **_kwargs):
+    """O LLM que não pode ser chamado: prova que uma resposta sai por regras. A exceção é a redação das
+    respostas sobre o sítio da visita, que é sempre pedida ao LLM: aqui falha como um modelo em baixo, e a
+    resposta é o texto por template, que é o que estes testes conferem."""
+
+    async def generate(self, *, message="", **_kwargs):
+        if "FACTOS abaixo vêm da própria visita virtual" in str(message) or "The FACTS below come from the virtual tour" in str(message):
+            raise LLMServiceError("sem modelo: fica o texto por template")
         raise _RouterCalled("LLM chamado")
 
 
@@ -111,7 +118,7 @@ class _Base(unittest.TestCase):
             (poi_dir / f"panorama-overlays-inventory-{museum}.json").write_text(json.dumps(poi), encoding="utf-8")
         self.tour_locations_path = str(poi_dir / "tour_locations.json")
         Path(self.tour_locations_path).write_text(json.dumps(self.TOUR_LOCATIONS, ensure_ascii=False), encoding="utf-8")
-        self.settings = self._settings(CHAT_TOUR_LOCATION_ANSWERS=True, CHAT_DETERMINISTIC_SMALLTALK=True)
+        self.settings = self._settings(CHAT_DETERMINISTIC_SMALLTALK=True)
         self.nav = TourNavigationService(self.settings)
 
     def _settings(self, **overrides) -> Settings:
@@ -225,12 +232,6 @@ class TestDescribeLocation(_Base):
 
 
 class TestFastPath(_Base):
-    def test_flag_off_goes_to_router(self) -> None:
-        settings = self._settings(CHAT_TOUR_LOCATION_ANSWERS=False)
-        service = self._service(settings)
-        with self.assertRaises(_RouterCalled):
-            asyncio.run(service.handle_message(self._request("Onde estou?", {"panorama_key": "pan_musica"})))
-
     def test_known_panorama_lists_whole_room_current_panorama_first(self) -> None:
         service = self._service()
         response = asyncio.run(service.handle_message(
@@ -248,7 +249,6 @@ class TestFastPath(_Base):
         event = service.query_logger.events[-1]
         self.assertEqual(event["retrieval_mode"], "tour_location")
         self.assertEqual(event["fast_path"], "tour_location")
-        self.assertEqual(event["latency_llm_ms"], 0.0)
         self.assertEqual(event["tour_location"]["scope"], "room")
         self.assertEqual([a["inventory_number"] for a in event["shown_artifacts"]], ["19663", "5262", "38090"])
         state = service.session_store.get("c1")
@@ -339,7 +339,7 @@ class TestRoomQueries(_Base):
         self.assertEqual(cantonal.tour_rooms, [])
 
     def test_llm_wording_uses_facts_and_falls_back_to_template(self) -> None:
-        settings = self._settings(CHAT_TOUR_LOCATION_ANSWERS=True, CHAT_TOUR_CONTEXT_LLM_WORDING=True,
+        settings = self._settings(
                                   CHAT_GROUNDING_CHECK="log")
         llm = _WordingLLM("Está na Sala da Música, onde a visita destaca o Barrete de fumador/Masculino (19663). O cartão está abaixo.")
         service = self._service(settings, llm=llm)

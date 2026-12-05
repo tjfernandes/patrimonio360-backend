@@ -70,7 +70,7 @@ class _ListingGateway:
 
 class TestListings(_Base):
     def _service_with(self, preprocess: _Preprocess, **flags):
-        settings = self._settings(**{"CHAT_TOUR_LOCATION_ANSWERS": True, "CHAT_DETERMINISTIC_SMALLTALK": True, **flags})
+        settings = self._settings(**{"CHAT_DETERMINISTIC_SMALLTALK": True, **flags})
         service = self._service(settings)      # _FailingLLM: o LLM do texto final nunca pode ser chamado
         service._preprocess_llm_service = preprocess
         service.opensearch_gateway = _ListingGateway()

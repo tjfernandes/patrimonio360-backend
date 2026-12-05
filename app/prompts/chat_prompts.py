@@ -797,7 +797,7 @@ def build_tour_context_prompt(
     cards_context: str,
     language: str | None = None,
 ) -> str:
-    """Redação de uma resposta sobre a posição/zona da visita (CHAT_TOUR_CONTEXT_LLM_WORDING).
+    """Redação de uma resposta sobre a posição/zona da visita.
 
     Os factos vêm dos ficheiros da visita e são a única fonte; o LLM só
     escreve a frase. Curto de propósito: 2–4 frases, peças com título e

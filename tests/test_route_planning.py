@@ -375,7 +375,7 @@ class TestService(_Base):
         ]
 
     def _route_service(self, *, enabled=True, llm=None, **overrides):
-        values = {"CHAT_TOUR_LOCATION_ANSWERS": True, "CHAT_ROUTE_PLANNING": enabled, "ROUTE_THEME_LLM": llm is not None, "ROUTE_MIN_FUSION_SCORE": 0.0}
+        values = {"CHAT_ROUTE_PLANNING": enabled, "ROUTE_THEME_LLM": llm is not None, "ROUTE_MIN_FUSION_SCORE": 0.0}
         values.update(overrides)
         settings = self._settings(**values)
         service = self._service(settings, llm=llm)
