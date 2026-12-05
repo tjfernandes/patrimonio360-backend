@@ -103,6 +103,11 @@ desse caminho. A classificação foi feita flag a flag, mas sem correr o backend
   a essas peças. Sem o índice `OPENSEARCH_INDEX_ENRICHMENT`, ou num museu sem documentos nele, o vocabulário vem
   vazio e tudo segue pelo texto das fichas.
 
+- **A leitura do pedido** (1): `CHAT_REQUEST_READING` passou a comportamento fixo: o modelo de pré-processamento lê
+  cada mensagem de texto (língua, se é um seguimento, e o pedido reescrito por inteiro), menos com uma peça
+  selecionada e nos percursos; quando a chamada falha decidem as expressões regulares. A leitura corre antes dos
+  atalhos, por isso uma saudação pura também a paga (uma chamada ao modelo) antes de responder sem LLM.
+
 As contagens e as listas abaixo são as de 2026-12-05, antes destas saídas.
 
 ## 1. Passar a comportamento fixo (53)

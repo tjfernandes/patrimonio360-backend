@@ -39,7 +39,7 @@ def build_request_reading_prompt(
     history_lines: list[str],
     message: str,
 ) -> str:
-    """Leitura do pedido (CHAT_REQUEST_READING). Redação medida a 2026-11-16 em
+    """Leitura do pedido. Redação medida a 2026-11-16 em
     120 casos × 3 execuções (tests/request_reading_cases.py): seguimento e
     língua 120/120, pedido 118/120. Qualquer alteração repete essa medição.
 

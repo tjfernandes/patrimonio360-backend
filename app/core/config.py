@@ -70,8 +70,8 @@ class Settings(BaseSettings):
     # A decisão de seguimento deixa de ser das expressões regulares; o pedido
     # reescrito continua a passar pelo guarda-corpo das reescritas. Mais uma
     # chamada por mensagem (mediana de 0,2 a 0,3 s). Não corre com uma peça
-    # selecionada nem nos percursos.
-    CHAT_REQUEST_READING: bool = False
+    # selecionada nem nos percursos. Quando a chamada falha, decidem as
+    # expressões regulares.
     # Fichas iguais do mesmo conjunto («Botões (dez)», 38195/1 a 38195/10: título e
     # descrição iguais, só o n.º muda) juntam-se num cartão, o da ficha mais bem
     # posicionada (ou a que está na visita), com group_size e os n.ºs das outras.
