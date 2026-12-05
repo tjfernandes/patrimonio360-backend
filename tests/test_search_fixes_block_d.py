@@ -30,18 +30,16 @@ def _cards(n: int) -> list[ArtifactResult]:
 class TestCandidateCount(unittest.TestCase):
     def test_off_by_default(self) -> None:
         self.assertEqual(Settings(_env_file=None).CHAT_PRESELECT_CARDS_CANDIDATES, 0)
-        self.assertEqual(_service(CHAT_PRESELECT_CARDS=True)._preselect_candidate_count(page=1, page_size=8, response_type="text"), 0)
+        self.assertEqual(_service()._preselect_candidate_count(page=1, page_size=8, response_type="text"), 0)
 
     def test_fifteen_on_the_first_text_page(self) -> None:
-        on = _service(CHAT_PRESELECT_CARDS=True, CHAT_PRESELECT_CARDS_CANDIDATES=15)
+        on = _service(CHAT_PRESELECT_CARDS_CANDIDATES=15)
         self.assertEqual(on._preselect_candidate_count(page=1, page_size=8, response_type="text"), 15)
 
-    def test_only_with_preselection_on_page_one_for_text(self) -> None:
-        on = _service(CHAT_PRESELECT_CARDS=True, CHAT_PRESELECT_CARDS_CANDIDATES=15)
+    def test_only_on_page_one_for_text(self) -> None:
+        on = _service(CHAT_PRESELECT_CARDS_CANDIDATES=15)
         self.assertEqual(on._preselect_candidate_count(page=2, page_size=8, response_type="text"), 0)
         self.assertEqual(on._preselect_candidate_count(page=1, page_size=8, response_type="json_object"), 0)
-        without = _service(CHAT_PRESELECT_CARDS=False, CHAT_PRESELECT_CARDS_CANDIDATES=15)
-        self.assertEqual(without._preselect_candidate_count(page=1, page_size=8, response_type="text"), 0)
 
     def test_a_value_up_to_the_page_size_changes_nothing_and_fifty_is_the_ceiling(self) -> None:
         self.assertEqual(_service(CHAT_PRESELECT_CARDS=True, CHAT_PRESELECT_CARDS_CANDIDATES=8)._preselect_candidate_count(

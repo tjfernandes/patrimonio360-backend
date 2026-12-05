@@ -40,12 +40,6 @@ class Settings(BaseSettings):
     # turnos de texto do estudo o router LLM nunca produziu filters_delta e as
     # 3 vezes em que escolheu llm_only fora de saudações estava errado.
     CHAT_ROUTER_MODE: str = "llm"
-    # O modelo escolhe os cartões: termina a resposta com «[[cartões: doc_1, doc_3]]»
-    # (retirado do texto) e só essas peças, pela ordem dele, ficam em
-    # artifact_results, image_matches e navigation_targets. Um pedido por nome
-    # ou n.º de inventário mostra só as peças que correspondem («egito» ≈
-    # «Egipto»), sem «ver mais». Sem bloco, os cartões ficam como hoje.
-    CHAT_MODEL_SELECTS_CARDS: bool = False
     # O pré-processamento (as chamadas JSON antes da resposta: leitura do pedido,
     # listagens, autor, intenção visual, reescrita da pesquisa, escolha dos
     # cartões, rascunho) é feito pela AMÁLIA, o mesmo modelo que escreve o texto
@@ -56,10 +50,11 @@ class Settings(BaseSettings):
     # ferramentas offline: só saiu do chat.
     #
     # Antes de escrever a resposta, o pré-processamento escolhe os cartões que
-    # correspondem ao pedido; o texto final só vê esses e deixa de levar o bloco
-    # «[[cartões: …]]» (CHAT_MODEL_SELECTS_CARDS fica como recurso quando a
-    # escolha falha).
-    CHAT_PRESELECT_CARDS: bool = False
+    # correspondem ao pedido e o texto final só vê esses. A lista vazia vale:
+    # zero cartões, e a AMÁLIA recebe uma instrução curta de «não encontrei».
+    # Quando a escolha falha (erro, tempo esgotado), é a AMÁLIA a escolher ao
+    # escrever: termina a resposta com «[[cartões: doc_1, doc_3]]», retirado do
+    # texto, e só essas peças ficam nos resultados.
     # Com a AMÁLIA a escolha demora 1 a 2 s, e mais de 4 s num pedido pelo aspeto (os cartões levam o aspeto
     # e a escolha pelo aspeto corre ao mesmo tempo): com 4 s esgotava o tempo, e a resposta ia pelo caminho
     # antigo, sem frases nos cartões e em 12 a 16 s (visto em produção a 2026-12-05).
@@ -77,25 +72,12 @@ class Settings(BaseSettings):
     # «590–580 a.C.». Texto livre («Lisboa, c. 1715-1730») fica como está.
     CHAT_READABLE_DATES: bool = False
     # Correção da pesquisa do chat, Bloco A (docs/plano-correcao-pesquisa-mnaa.md,
-    # 2026-11-16). Cada flag é independente e, desligada, nada muda.
-    # F1: a lista vazia do modelo de pré-processamento («nenhum cartão
-    # corresponde») passa a valer: zero cartões, regra «preselect_none». Erro,
-    # tempo esgotado ou JSON sem lista válida continuam em «preselect_failed».
-    # Na corrida de 2026-11-16 a lista vazia saiu em 14 pedidos, sempre com razão.
-    CHAT_PRESELECT_EMPTY_IS_NONE: bool = False
-    # F2: numa pesquisa sem cartões a AMÁLIA recebe uma instrução curta de «não
-    # encontrei» em vez do prompt de pesquisa. Medido em 10 perguntas × 5 por
-    # língua: títulos inventados 0/50 (antes 1/40 em PT e 4/40 em EN); menções a
-    # «cartões/base de dados» 17/40 -> 5/50 em PT e 28/40 -> 5/50 em EN.
-    CHAT_NO_CARDS_ANSWER_PROMPT: bool = False
+    # 2026-11-16).
     # F3: «Na visita virtual: sim» no cartão do prompt quando a peça tem alvo de
     # navegação («Ver na tour»), mesmo que o in_tour do índice diga que não (no
     # MNAA: 46 marcadas, 760 na visita). Só muda o texto dado à AMÁLIA: os cartões
     # do pré-processamento e os devolvidos ao frontend ficam como estavam.
     CHAT_IN_TOUR_FROM_NAVIGATION: bool = False
-    # F11: retira da resposta os rótulos dos cartões copiados à letra
-    # («(Tesouro Nacional: sim)», «Na visita virtual: não»), como já se faz a [doc_N].
-    CHAT_STRIP_CARD_LABELS: bool = False
     # --- Pesquisa do chat, Bloco C (docs/pesquisa-bloco-c.md) ---
     # O modelo de pré-processamento lê cada mensagem de texto com a conversa
     # anterior e devolve a língua, se é um seguimento e o pedido reescrito por
@@ -368,7 +350,7 @@ class Settings(BaseSettings):
     # de todas as do texto e nunca chegavam a ser vistas. São julgadas à parte,
     # só pelo aspeto (build_visual_pick_prompt, «sim» ou «não» por peça), em
     # paralelo com a pré-seleção, e as aceites juntam-se aos cartões escolhidos.
-    # Com 20, a pergunta demora cerca de 1,5 s. Precisa de CHAT_PRESELECT_CARDS.
+    # Com 20, a pergunta demora cerca de 1,5 s.
     CHAT_VISUAL_CARD_CANDIDATES: int = 0
     # CHAT_VISUAL_INTENT_MODEL: quando as regras (retrieval/visual_intent.py)
     # não veem sinal visual, o modelo de pré-processamento diz se o visitante

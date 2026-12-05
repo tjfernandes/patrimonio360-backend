@@ -166,7 +166,7 @@ _TOUR_LOCATION_PATTERNS: tuple[str, ...] = (
     r"^(?:which|what)\s+(?:objects|pieces|works|artifacts)\s+are\s+(?:here|in\s+this\s+room|in\s+this\s+area)" + _TOUR_LOCATION_TAIL + r"$",
 )
 # Rótulos que `_format_docs_compact` escreve nos cartões e que o modelo às vezes
-# copia para a resposta (CHAT_STRIP_CARD_LABELS).
+# copia para a resposta.
 _CARD_LABEL = r"(?:Tesouro Nacional:\s*sim|Na visita virtual:\s*(?:sim|n[ãa]o))"
 _CARD_LABEL_PARENS_RE = re.compile(
     rf"[ \t]*[*_]{{0,2}}[(\[]\s*{_CARD_LABEL}(?:\s*[|,;/]\s*{_CARD_LABEL})*\s*[)\]][*_]{{0,2}}", re.IGNORECASE
@@ -315,7 +315,7 @@ _REFERENCE_SEARCH_VERBS = frozenset(
     "mostra mostrar mostre ha existe existem find search show list any".split()
 )
 
-# O modelo escolhe os cartões (CHAT_MODEL_SELECTS_CARDS): bloco final
+# O modelo escolhe os cartões: bloco final
 # «[[cartões: doc_1, doc_3]]» / «[[cards: …]]», fechado ou cortado no fim.
 _CARD_SELECTION_BLOCK = re.compile(r"\[\[\s*(?:cart[oõ]es|cards)\s*:\s*([^\[\]]*?)\s*\]\]", re.IGNORECASE)
 _CARD_SELECTION_OPEN_TAIL = re.compile(r"\[\[\s*(?:cart[oõ]es|cards)\s*:\s*([^\[\]]*)$", re.IGNORECASE)
@@ -6353,8 +6353,7 @@ class ChatService:
                 # sem o aspeto no cartão, o modelo não tinha como as escolher
                 visual_extra_candidates = []
         if (
-            bool(getattr(self.settings, "CHAT_PRESELECT_CARDS", False))
-            and requested_format.type == "text"
+            requested_format.type == "text"
             and retrieval_kind_for_log != "anchored_similarity"
             and results_page <= 1
             and len(paged_artifact_results) > 1
@@ -6434,9 +6433,9 @@ class ChatService:
                 logger, logging.INFO, "chat.card_preselection",
                 conversation_id=conversation_id, query_id=query_id, **preselection,
             )
-        # CHAT_PRESELECT_EMPTY_IS_NONE: o pré-processamento disse que nenhum cartão
-        # corresponde. Não se mostra nada, não há «ver mais» e a resposta escreve-se
-        # sem fichas (nem as da pesquisa, que ele acabou de rejeitar).
+        # O pré-processamento disse que nenhum cartão corresponde (lista vazia).
+        # Não se mostra nada, não há «ver mais» e a resposta escreve-se sem
+        # fichas (nem as da pesquisa, que ele acabou de rejeitar).
         preselected_none = preselection is not None and preselection.get("rule") == "preselect_none"
 
         def answer_selects_cards() -> bool:
@@ -6444,8 +6443,7 @@ class ChatService:
             # (com um só, nada há a escolher) e nunca na semelhança ancorada,
             # cujo contexto repete os rótulos [doc_N] da peça de referência.
             return (
-                bool(getattr(self.settings, "CHAT_MODEL_SELECTS_CARDS", False))
-                and requested_format.type == "text"
+                requested_format.type == "text"
                 and retrieval_kind_for_log != "anchored_similarity"
                 and len(paged_artifact_results) > 1
                 # numa lista fechada (Tesouros Nacionais) todos os cartões correspondem
@@ -12989,7 +12987,7 @@ class ChatService:
                 targets.append(target)
         return targets
 
-    # ----- O modelo escolhe os cartões (CHAT_MODEL_SELECTS_CARDS) ----- #
+    # ----- O modelo escolhe os cartões ----- #
 
     @property
     def preprocess_llm_service(self) -> Any:
@@ -13005,7 +13003,7 @@ class ChatService:
 
     def _preselect_candidate_count(self, *, page: int, page_size: int, response_type: str) -> int:
         """Quantas fichas dar a escolher (CHAT_PRESELECT_CARDS_CANDIDATES); 0 = só as da página."""
-        if not bool(getattr(self.settings, "CHAT_PRESELECT_CARDS", False)) or response_type != "text" or page > 1:
+        if response_type != "text" or page > 1:
             return 0
         wanted = int(getattr(self.settings, "CHAT_PRESELECT_CARDS_CANDIDATES", 0) or 0)
         return min(wanted, 50) if wanted > page_size else 0
@@ -13112,18 +13110,17 @@ class ChatService:
         visual_facts: dict[str, str] | None = None,
     ) -> tuple[list[ArtifactResult], list[ImageMatchResult], list[TourNavigationTarget], dict[str, Any]]:
         """Pede ao modelo de pré-processamento os cartões que correspondem ao
-        pedido (CHAT_PRESELECT_CARDS) e reduz os resultados a esses, pela ordem
+        pedido e reduz os resultados a esses, pela ordem
         da pesquisa.
 
         O relatório traz `rule`: «preselect» quando a escolha valeu (mesmo que
         sejam todos os cartões) e «preselect_failed» quando não há resposta
-        utilizável (erro, tempo esgotado, JSON sem rótulos válidos ou lista
-        vazia); nesse caso nada muda e o fluxo antigo decide.
+        utilizável (erro, tempo esgotado ou JSON sem rótulos válidos); nesse
+        caso nada muda e é a AMÁLIA a escolher os cartões ao escrever.
 
-        Com CHAT_PRESELECT_EMPTY_IS_NONE, a lista vazia («cartoes»: []) deixa
-        de ser falha: é o modelo a dizer que nenhum cartão corresponde, e o
-        relatório traz «preselect_none» com zero cartões. Rótulos que não
-        existem («doc_99») continuam a ser falha.
+        A lista vazia («cartoes»: []) não é falha: é o modelo a dizer que
+        nenhum cartão corresponde, e o relatório traz «preselect_none» com zero
+        cartões. Rótulos que não existem («doc_99») são falha.
         """
         report: dict[str, Any] = {"rule": "preselect_failed", "shown_before": len(artifact_results)}
         # Os cartões dados a este modelo ficam como o índice os dá, sem a correção
@@ -13175,7 +13172,7 @@ class ChatService:
             indices = titled or list(range(1, len(artifact_results) + 1))
         report["model_cards"] = indices
         if not indices:
-            if not labels and bool(getattr(self.settings, "CHAT_PRESELECT_EMPTY_IS_NONE", False)):
+            if not labels:
                 # lista vazia válida: nenhum cartão corresponde ao pedido
                 report.update(rule="preselect_none", shown_after=0)
                 return [], [], [], report
@@ -13518,8 +13515,7 @@ class ChatService:
             cleaned,
             flags=re.IGNORECASE,
         )
-        if bool(getattr(self.settings, "CHAT_STRIP_CARD_LABELS", False)):
-            cleaned = self._strip_card_labels(cleaned)
+        cleaned = self._strip_card_labels(cleaned)
         cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
         cleaned = re.sub(r" +([,.;:!?])", r"\1", cleaned)
         cleaned = self._renumber_ordered_list_markers(cleaned)
@@ -13529,7 +13525,7 @@ class ChatService:
 
     @staticmethod
     def _strip_card_labels(text: str) -> str:
-        """CHAT_STRIP_CARD_LABELS: retira os rótulos dos cartões que o modelo copia
+        """Retira os rótulos dos cartões que o modelo copia
         à letra («(Tesouro Nacional: sim)», «Na visita virtual: não»).
 
         São cadeias exatas que o backend escreve em `_format_docs_compact`, como
@@ -13948,7 +13944,6 @@ class ChatService:
                 language=state.language,
                 select_cards=select_cards,
                 national_treasures=bool(getattr(self.settings, "CHAT_NATIONAL_TREASURES", False)),
-                no_cards_instruction=bool(getattr(self.settings, "CHAT_NO_CARDS_ANSWER_PROMPT", False)),
                 # só quando os cartões desta resposta levam o aspeto (CHAT_VISUAL_CARD_FACTS)
                 visual_answer_rule=bool(getattr(self.settings, "CHAT_VISUAL_ANSWER_RULE", False))
                 and "    Aspeto na fotografia: " in (retrieval_context or ""),

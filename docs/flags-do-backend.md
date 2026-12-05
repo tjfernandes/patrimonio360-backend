@@ -55,6 +55,14 @@ desse caminho. A classificação foi feita flag a flag, mas sem correr o backend
   que mediam cada passo quando era flag só correm no ramo `com-qwen-2026-12-05`. Com esta família foi corrigido o
   negrito de um nome que acaba num parêntese («**Biombo (par)**» em vez de «**Biombo (par**)»).
 
+- **A escolha dos cartões** (5): `CHAT_PRESELECT_CARDS`, `CHAT_PRESELECT_EMPTY_IS_NONE`, `CHAT_MODEL_SELECTS_CARDS`,
+  `CHAT_NO_CARDS_ANSWER_PROMPT` e `CHAT_STRIP_CARD_LABELS` passaram a comportamento fixo: o pré-processamento escolhe
+  os cartões antes da resposta, a lista vazia vale (zero cartões, e a AMÁLIA recebe a instrução curta de «não
+  encontrei»), e quando a escolha falha é a AMÁLIA a escolher ao escrever, com o bloco «[[cartões: …]]». Os rótulos
+  dos cartões copiados à letra saem sempre da resposta. `CHAT_PRESELECT_CARDS_TIMEOUT_SECONDS` e
+  `CHAT_PRESELECT_CARDS_CANDIDATES` continuam a ser configuração. No prompt final saiu a opção
+  `no_cards_instruction`.
+
 As contagens e as listas abaixo são as de 2026-12-05, antes destas saídas.
 
 ## 1. Passar a comportamento fixo (53)
