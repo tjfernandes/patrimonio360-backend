@@ -4,7 +4,7 @@ As que ainda são flag estão desligadas por omissão:
 
 - F1  a lista vazia do pré-processamento vale: zero cartões (já sem flag).
 - F2  instrução própria para a pesquisa sem cartões (já sem flag).
-- F3  CHAT_IN_TOUR_FROM_NAVIGATION: «Na visita virtual: sim» pelos alvos de navegação.
+- F3  «Na visita virtual: sim» pelos alvos de navegação (já sem flag).
 - F7  alias «jeronimo» retirado (dado, sem flag).
 - F9  o nome completo de uma sala ganha à regra dos percursos (já sem flag).
 - F11 rótulos dos cartões fora da resposta (já sem flag).
@@ -30,7 +30,7 @@ from tests import test_route_planning as route_tests
 from tests.test_tour_location import _Base, not_a_listing
 
 MNAZ_POI = cards_tests.TestEndToEnd.POI_BY_MUSEUM
-FLAGS = ("CHAT_IN_TOUR_FROM_NAVIGATION", "ROUTE_THEME_STRICT_TIME_MENTION")
+FLAGS = ("ROUTE_THEME_STRICT_TIME_MENTION",)
 
 
 class _PreLLM:
@@ -210,7 +210,7 @@ class TestInTourFromNavigation(_SearchBase):
         return llm.prompts[0], pre.prompts[0], response
 
     def test_card_says_yes_when_there_is_a_target(self) -> None:
-        final, pre, response = self._prompts(CHAT_IN_TOUR_FROM_NAVIGATION=True)
+        final, pre, response = self._prompts()
         # a entrada do pré-processamento não muda: a redação dele é sensível e foi medida assim
         self.assertIn("Na visita virtual: não", _card(pre, 5))
         self.assertIn("Na visita virtual: sim", _card(pre, 1))
@@ -220,13 +220,8 @@ class TestInTourFromNavigation(_SearchBase):
         # o cartão devolvido ao frontend não muda
         self.assertEqual([(a.artifact_id, a.in_tour) for a in response.artifact_results], [("d1", True), ("d5", False), ("d6", False)])
 
-    def test_flag_off_keeps_the_index_value(self) -> None:
-        final, pre, _response = self._prompts()
-        self.assertIn("Na visita virtual: não", _card(pre, 5))
-        self.assertIn("Na visita virtual: não", _card(final, 2))
-
     def test_never_downgrades_and_ignores_missing_targets(self) -> None:
-        service = self._service(self._settings(CHAT_IN_TOUR_FROM_NAVIGATION=True))
+        service = self._service(self._settings())
         results = cards_tests._cards(self.DOCS)
         docs = service._artifact_results_as_prompt_docs(results, navigation_targets=cards_tests._targets())
         self.assertEqual([d["in_tour"] for d in docs], [True, False, False, False, True, False, False, False])

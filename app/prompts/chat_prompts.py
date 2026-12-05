@@ -628,7 +628,7 @@ _CARD_SELECTION_INSTRUCTION_EN = (
 )
 
 
-# Tesouros Nacionais (CHAT_NATIONAL_TREASURES): a marca vem da lista oficial e
+# Tesouros Nacionais (`national_treasures`): a marca vem da lista oficial e
 # chega ao modelo como «Tesouro Nacional: sim» no cartão; nunca se infere.
 _NATIONAL_TREASURE_RULE_PT = (
     "Só dizes que uma peça é Tesouro Nacional se o cartão indicar «Tesouro Nacional: sim»; "

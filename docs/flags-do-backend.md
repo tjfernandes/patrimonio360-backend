@@ -70,6 +70,12 @@ desse caminho. A classificação foi feita flag a flag, mas sem correr o backend
   continua a ser configuração. `scripts/medir_resposta_visual.py` passou a medir só o comportamento atual; a
   comparação com e sem a regra está em `docs/perguntas-visuais.md`.
 
+- **O que as fichas dizem** (3): `CHAT_READABLE_DATES`, `CHAT_IN_TOUR_FROM_NAVIGATION` e `CHAT_NATIONAL_TREASURES`
+  passaram a comportamento fixo: a data das fichas vai por extenso («século XVI»), uma peça com alvo de navegação
+  conta como estando na visita, e os Tesouros Nacionais têm a marca nos cartões do prompt, a regra na resposta e a
+  pesquisa filtrada pela lista. No prompt final a opção `national_treasures` ficou: a pesquisa de texto liga-a
+  sempre, e a pesquisa por imagem ou modelo 3D continua sem a regra, como estava.
+
 As contagens e as listas abaixo são as de 2026-12-05, antes destas saídas.
 
 ## 1. Passar a comportamento fixo (53)

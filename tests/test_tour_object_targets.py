@@ -231,11 +231,8 @@ class TestDetailContextTargets(_WithObjects):
         self.assertIsNone(self._targets(detail)["777"])
 
     def test_in_tour_follows_the_target(self) -> None:
-        for items in self._both(self._service_with_related(CHAT_IN_TOUR_FROM_NAVIGATION=True)):
-            self.assertEqual({i.inventory_number: i.in_tour for i in items}, {"19663": True, "777": True, "4242": False})
-        # sem a flag fica o campo do índice
         for items in self._both(self._service_with_related()):
-            self.assertEqual({i.inventory_number: i.in_tour for i in items}, {"19663": True, "777": False, "4242": False})
+            self.assertEqual({i.inventory_number: i.in_tour for i in items}, {"19663": True, "777": True, "4242": False})
 
     def test_hotspot_written_differently_in_the_poi_map_still_matches(self) -> None:
         # o mapa dos POIs do MNAA escreve «28 tap»; a ficha da peça, «28 Tap»
@@ -247,7 +244,7 @@ class TestDetailContextTargets(_WithObjects):
         self.assertEqual((item.navigation_target.overlay_id, item.navigation_target.source), ("ov-tap", "hotspot"))
 
     def test_in_tour_never_goes_from_yes_to_no(self) -> None:
-        service = self._service_with_related(CHAT_IN_TOUR_FROM_NAVIGATION=True)
+        service = self._service_with_related()
         item = service._build_related_item({"artifact_id": "a-4242", "inventory_number": "4242", "in_tour": True}, navigation_lookup={})
         self.assertTrue(item.in_tour)
         self.assertIsNone(item.navigation_target)

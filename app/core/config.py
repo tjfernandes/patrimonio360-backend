@@ -65,19 +65,6 @@ class Settings(BaseSettings):
     # mostram-se as escolhidas, até encher a página; o «ver mais» salta as que
     # já foram mostradas. Sem escolha utilizável ficam as fichas da página.
     CHAT_PRESELECT_CARDS_CANDIDATES: int = 0
-    # A data das fichas por extenso. O export do RAIZ escreve os séculos como
-    # números («16», «18–19», «-5») e era isso que ia para os cartões e para os
-    # modelos («Data: 16»). Com a flag, o texto nesse formato é refeito a partir
-    # de start_year/end_year: «século XVI», «séculos XVIII–XIX», «século V a.C.»,
-    # «590–580 a.C.». Texto livre («Lisboa, c. 1715-1730») fica como está.
-    CHAT_READABLE_DATES: bool = False
-    # Correção da pesquisa do chat, Bloco A (docs/plano-correcao-pesquisa-mnaa.md,
-    # 2026-11-16).
-    # F3: «Na visita virtual: sim» no cartão do prompt quando a peça tem alvo de
-    # navegação («Ver na tour»), mesmo que o in_tour do índice diga que não (no
-    # MNAA: 46 marcadas, 760 na visita). Só muda o texto dado à AMÁLIA: os cartões
-    # do pré-processamento e os devolvidos ao frontend ficam como estavam.
-    CHAT_IN_TOUR_FROM_NAVIGATION: bool = False
     # --- Pesquisa do chat, Bloco C (docs/pesquisa-bloco-c.md) ---
     # O modelo de pré-processamento lê cada mensagem de texto com a conversa
     # anterior e devolve a língua, se é um seguimento e o pedido reescrito por
@@ -135,12 +122,6 @@ class Settings(BaseSettings):
     # redigido pelo LLM a partir dos mesmos factos em vez de sair por template.
     CHAT_CATALOGUE_ANALYTICS_CARDS: int = 24
     CHAT_CATALOGUE_ANALYTICS_LLM_WORDING: bool = False
-    # Tesouros Nacionais (o nationalTreasure dos mapas dos POIs em poi_tours/,
-    # relidos quando mudam). O campo national_treasure dos cartões vai sempre;
-    # esta flag liga os pedidos («tesouros nacionais de pintura» filtra pela
-    # lista; «isto é tesouro nacional?» responde pela lista) e a marca nos
-    # cartões do prompt, com a regra de nunca afirmar um tesouro fora dela.
-    CHAT_NATIONAL_TREASURES: bool = False
     # EXPERIMENTAL, manter desligado: medido em 2026-09-15 sem ganho de tempo
     # (o 9B enche filters_delta com filtros inventados). Ver PLANO_MELHORIAS §3.
     CHAT_ROUTER_COMPACT_SCHEMA: bool = False        # router pede 5 campos em vez de 12

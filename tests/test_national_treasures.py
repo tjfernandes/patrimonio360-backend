@@ -1,5 +1,5 @@
 """Tesouros Nacionais: o nationalTreasure dos mapas dos POIs, campo national_treasure
-nos cartões e pedidos sobre tesouros na pesquisa (CHAT_NATIONAL_TREASURES).
+nos cartões e pedidos sobre tesouros na pesquisa.
 
     python -m unittest tests.test_national_treasures
 """
@@ -223,7 +223,7 @@ class _Embedder:
 
 def _service(**flags) -> ChatService:
     service = object.__new__(ChatService)
-    base = dict(_env_file=None, QUERY_LOG_ENABLED=False, BACKEND_LOG_ENABLED=False, CHAT_NATIONAL_TREASURES=True,
+    base = dict(_env_file=None, QUERY_LOG_ENABLED=False, BACKEND_LOG_ENABLED=False,
                 CHAT_COMPACT_ANSWER_CONTEXT=True, CHAT_ENABLE_LLM_LEXICAL_QUERY=False, CHAT_LAY_VOCABULARY_EXPANSION=False,
                 CHAT_RETRIEVAL_TOP_K=8, CHAT_RETRIEVAL_RESULTS_PAGE_SIZE=8)
     base.update(flags)
@@ -237,7 +237,7 @@ def _service(**flags) -> ChatService:
 
 class TestCards(unittest.TestCase):
     def test_field_on_results_and_groups(self) -> None:
-        service = _service(CHAT_NATIONAL_TREASURES=False)   # o campo não depende da flag
+        service = _service()
         docs = [
             {"artifact_id": "a-1874", "inventory_number": "1874 Pint", "title": "Fuga para o Egipto", "museum_id": "mnaa"},
             {"artifact_id": "a-47", "inventory_number": "47 Pint", "title": "Fuga para o Egipto", "museum_id": "mnaa"},
@@ -248,17 +248,15 @@ class TestCards(unittest.TestCase):
         self.assertEqual([r.national_treasure for r in results], [True, False, True])
         self.assertIs(results[0].model_dump(mode="json")["national_treasure"], True)
 
-    def test_compact_card_marks_only_with_the_flag(self) -> None:
+    def test_compact_card_marks_only_the_treasures(self) -> None:
         card = ArtifactResult(artifact_id="a", inventory_number="1874 Pint", title="Fuga para o Egipto", museum_id="mnaa", national_treasure=True)
         plain = ArtifactResult(artifact_id="b", inventory_number="47 Pint", title="Fuga para o Egipto", museum_id="mnaa")
         on = _service()
         text = on._format_docs_compact(docs=on._artifact_results_as_prompt_docs([card, plain]))
         self.assertEqual(text.count("Tesouro Nacional: sim"), 1)
         self.assertNotIn("Tesouro Nacional: não", text)
-        off = _service(CHAT_NATIONAL_TREASURES=False)
-        self.assertNotIn("Tesouro Nacional", off._format_docs_compact(docs=off._artifact_results_as_prompt_docs([card])))
 
-    def test_prompt_rule_only_with_the_flag(self) -> None:
+    def test_prompt_rule_only_when_asked_for(self) -> None:
         def prompt(flag):
             return build_final_answer_prompt_v2(museum_name="MNAA", intent="search", mode="rag", rolling_summary="", filters_state={},
                                                 user_message="x", rewritten_query="x", retrieval_context="[doc_1] Título: Painel | Inventário: 1",
@@ -350,11 +348,7 @@ class TestSearch(unittest.TestCase):
         self.assertNotIn("tesouro", call["lexical_query"].lower())
         self.assertEqual(request["national_treasure"]["kind"], QUESTION)
 
-    def test_flag_off_and_other_questions_untouched(self) -> None:
-        service = _service(CHAT_NATIONAL_TREASURES=False)
-        _ctx, _t, _d, request = self._retrieve(service, "Que tesouros nacionais há de pintura?")
-        self.assertNotIn("artifact_id", service.opensearch_gateway.search_calls[0]["filters"])
-        self.assertNotIn("national_treasure", request)
+    def test_other_questions_untouched(self) -> None:
         service = _service()
         _ctx, _t, _d, request = self._retrieve(service, "mostra-me pinturas")
         self.assertNotIn("artifact_id", service.opensearch_gateway.search_calls[0]["filters"])

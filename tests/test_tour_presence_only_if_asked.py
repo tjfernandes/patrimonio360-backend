@@ -87,7 +87,7 @@ class TestTourTalkLeavesTheItems(_Base):
                          "O museu tem 7 peças de Joaquim Machado de Castro, 3 delas nesta visita. São estas:")
 
     def test_prompt_cards_without_the_tour_line(self) -> None:
-        service = self._service(self._settings(CHAT_COMPACT_ANSWER_CONTEXT=True, CHAT_IN_TOUR_FROM_NAVIGATION=True))
+        service = self._service(self._settings(CHAT_COMPACT_ANSWER_CONTEXT=True))
         targets = [TourNavigationTarget(overlay_id="ov", panorama_key="p", inventory_id="60 Esc")]
         common = dict(artifact_results=CARDS, image_matches=[], page=1, page_size=8, total=3, prefer_artifact_results=True,
                       include_image_matches_section=False, navigation_targets=targets)
@@ -177,13 +177,12 @@ class TestInTheSearch(_Flow):
     """A pesquisa de ponta a ponta, com o streaming ligado."""
 
     ALL = [f"doc_{n}" for n in range(1, 9)]
-    FLAGS = dict(CHAT_IN_TOUR_FROM_NAVIGATION=True)
     WROTE = ("Encontrei 8 peças nesta visita virtual:\n"
              + "\n".join(f"{n}. Peça l{n} – descrição {n}, presente na visita virtual." for n in range(1, 8))
              + "\n8. Peça l8 – Na visita virtual: não\n\nApenas algumas estão acessíveis nesta visita virtual.")
 
     def test_title_and_description_only_and_the_stream_is_the_final_text(self) -> None:
-        service, llm = self._flow(_Pre(cards=self.ALL), self.WROTE, **self.FLAGS)
+        service, llm = self._flow(_Pre(cards=self.ALL), self.WROTE)
         response, streamed = self._ask(service)
         # nenhum cartão do prompt leva a linha da visita (a regra que fala dela continua nas instruções)
         self.assertNotIn("    Na visita virtual:", llm.prompts[0])
@@ -197,7 +196,7 @@ class TestInTheSearch(_Flow):
         self.assertEqual(streamed, response.reply)
 
     def test_when_the_visitor_asks_about_the_tour_it_is_said(self) -> None:
-        service, llm = self._flow(_Pre(cards=self.ALL), self.WROTE, **self.FLAGS)
+        service, llm = self._flow(_Pre(cards=self.ALL), self.WROTE)
         response, streamed = self._ask(service, "Que obras de Gregório Lopes estão nesta visita?")
         self.assertIn("    Na visita virtual:", llm.prompts[0])
         self.assertIn("presente na visita virtual", response.reply)

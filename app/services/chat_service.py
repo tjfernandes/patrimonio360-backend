@@ -1614,13 +1614,13 @@ class ChatService:
         `visual_facts` dá a cada peça o que a legenda
         da fotografia diz dela; vai para a linha «Aspeto na fotografia».
 
-        Com CHAT_IN_TOUR_FROM_NAVIGATION e os alvos de navegação da resposta, uma
+        Com os alvos de navegação da resposta, uma
         peça com alvo («Ver na tour») fica com in_tour verdadeiro no prompt: o
         campo do índice está desatualizado e o cartão dizia «Na visita virtual:
         não» a peças para onde a visita sabe navegar. Nunca passa de sim a não.
         """
         navigable: set[str] = set()
-        if navigation_targets and bool(getattr(self.settings, "CHAT_IN_TOUR_FROM_NAVIGATION", False)):
+        if navigation_targets:
             navigable = {
                 str(target.inventory_id or "").strip().casefold()
                 for target in navigation_targets
@@ -4478,7 +4478,7 @@ class ChatService:
                 museum_name=(scope.museum_name if scope is not None else None) or payload.museum_name,
                 intent="search", mode="rag", rolling_summary="", filters_state={},
                 user_message=message, rewritten_query=message, retrieval_context=context, language=language,
-                national_treasures=bool(getattr(self.settings, "CHAT_NATIONAL_TREASURES", False)),
+                national_treasures=True,
             )
             llm_response = await self.llm_service.generate(
                 step="resposta_so_do_autor",
@@ -4766,8 +4766,8 @@ class ChatService:
         na tour», com o critério dos cartões (_resolve_navigation_targets:
         hotspots do mapa dos POIs e peças localizadas offline no panorama).
 
-        O campo in_tour do índice não entra: está desatualizado (ver
-        CHAT_IN_TOUR_FROM_NAVIGATION) e a ficha dizia «1 nesta visita» por cima
+        O campo in_tour do índice não entra: está desatualizado
+        e a ficha dizia «1 nesta visita» por cima
         de quatro cartões com «Ver na tour».
 
         Nunca é menor do que o número de cartões do autor que a própria
@@ -6502,7 +6502,7 @@ class ChatService:
         if preselected_none:
             results_total = 0
             results_has_more = False
-        # CHAT_IN_TOUR_FROM_NAVIGATION: os alvos de navegação dizem o que está nesta
+        # Os alvos de navegação dizem o que está nesta
         # visita; numa pesquisa noutro museu os alvos são de outra visita e não contam.
         # Só no prompt da resposta final (a escolha dos cartões já foi feita).
         prompt_navigation_targets = None if search_scope.is_cross_museum else paged_navigation_targets
@@ -8260,12 +8260,10 @@ class ChatService:
         )
 
     def _catalogue_date_text(self, doc: dict[str, Any]) -> str:
-        """O texto da data de uma ficha, para os cartões e para os prompts. Com
-        CHAT_READABLE_DATES os números do export («16», «-5») saem por extenso
-        («século XVI», «século V a.C.»); sem a flag, o texto do índice."""
+        """O texto da data de uma ficha, para os cartões e para os prompts: os
+        números do export («16», «-5») saem por extenso («século XVI», «século
+        V a.C.»); o texto livre fica como está no índice."""
         raw = str(doc.get("date_or_period") or "").strip()
-        if not bool(getattr(self.settings, "CHAT_READABLE_DATES", False)):
-            return raw
         return readable_catalogue_date(raw, doc.get("start_year"), doc.get("end_year"))
 
     # ----- Listagens do acervo ----- #
@@ -11621,8 +11619,8 @@ class ChatService:
             if not isinstance(prompt_doc.get("group_size"), int) or prompt_doc["group_size"] <= 1:
                 prompt_doc.pop("group_size", None)
                 prompt_doc.pop("group_inventory_numbers", None)
-            # só a marca positiva, e só com a flag (como no cartão compacto)
-            if not (prompt_doc.get("national_treasure") is True and getattr(self.settings, "CHAT_NATIONAL_TREASURES", False)):
+            # só a marca positiva (como no cartão compacto)
+            if prompt_doc.get("national_treasure") is not True:
                 prompt_doc.pop("national_treasure", None)
             prompt_doc.pop("set_object_counts", None)
             snippet = json.dumps(prompt_doc, ensure_ascii=True)
@@ -11719,7 +11717,7 @@ class ChatService:
                 lines.append(f"    Proveniência: {provenance}")
             if isinstance(in_tour, bool):
                 lines.append(f"    Na visita virtual: {'sim' if in_tour else 'não'}")
-            if bool(getattr(self.settings, "CHAT_NATIONAL_TREASURES", False)) and self._doc_is_national_treasure(doc):
+            if self._doc_is_national_treasure(doc):
                 lines.append("    Tesouro Nacional: sim")
             group_size = doc.get("group_size")
             if isinstance(group_size, int) and group_size > 1:
@@ -12089,13 +12087,11 @@ class ChatService:
         filters: dict[str, object],
         subject_tokens: tuple[str, ...] | None = None,
     ) -> tuple[dict[str, object], dict[str, Any] | None]:
-        """Pedido sobre Tesouros Nacionais (CHAT_NATIONAL_TREASURES): na lista
+        """Pedido sobre Tesouros Nacionais: na lista
         («tesouros nacionais de pintura»), restringe a pesquisa às fichas da
         lista que correspondem ao assunto; na pergunta («é tesouro
         nacional?»), não filtra — o cartão de cada peça diz se é. Devolve os
         filtros e a informação para o prompt e o registo."""
-        if not bool(getattr(self.settings, "CHAT_NATIONAL_TREASURES", False)):
-            return filters, None
         intent = parse_treasure_intent(message)
         if intent is None:
             return filters, None
@@ -12315,11 +12311,9 @@ class ChatService:
         inv = str(art.get("inventory_number") or "").strip() or None
         nav = navigation_lookup.get(normalize_object_inventory(inv)) if inv else None
         nav_target = self._navigation_target_from_dict(nav) if nav else None
-        # CHAT_IN_TOUR_FROM_NAVIGATION: uma peça com alvo está na visita, diga o
-        # índice o que disser (o campo está desatualizado). Nunca passa de sim a não.
-        in_tour = bool(art.get("in_tour")) or (
-            nav_target is not None and bool(getattr(self.settings, "CHAT_IN_TOUR_FROM_NAVIGATION", False))
-        )
+        # Uma peça com alvo está na visita, diga o índice o que disser (o campo
+        # está desatualizado). Nunca passa de sim a não.
+        in_tour = bool(art.get("in_tour")) or nav_target is not None
         related_images = (
             (images_by_artifact or {}).get(artifact_id)
             or self._build_related_artifact_images(art)
@@ -13119,7 +13113,7 @@ class ChatService:
         """
         report: dict[str, Any] = {"rule": "preselect_failed", "shown_before": len(artifact_results)}
         # Os cartões dados a este modelo ficam como o índice os dá, sem a correção
-        # de CHAT_IN_TOUR_FROM_NAVIGATION: a redação desta escolha é sensível e o
+        # do in_tour pelos alvos de navegação: a redação desta escolha é sensível e o
         # efeito de lhe mudar a linha «Na visita virtual» não foi medido.
         cards_context = self._format_docs_compact(
             docs=self._artifact_results_as_prompt_docs(artifact_results, visual_facts=visual_facts)
@@ -13938,7 +13932,7 @@ class ChatService:
                 use_history_for_answer=use_history_for_answer,
                 language=state.language,
                 select_cards=select_cards,
-                national_treasures=bool(getattr(self.settings, "CHAT_NATIONAL_TREASURES", False)),
+                national_treasures=True,
                 # só quando os cartões desta resposta levam o aspeto
                 visual_answer_rule="    Aspeto na fotografia: " in (retrieval_context or ""),
             )
