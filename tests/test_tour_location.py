@@ -56,6 +56,7 @@ class _FailingLLM:
 class _LLMReply:
     def __init__(self, text: str) -> None:
         self.text, self.finish_reason, self.usage, self.endpoint = text, "stop", {"completion_tokens": 30}, "primary"
+        self.parsed_json = None
 
 
 class _WordingLLM:
@@ -65,6 +66,8 @@ class _WordingLLM:
         self.text, self.prompts = text, []
 
     async def generate(self, *, message, **_kwargs):
+        if beside_the_search(message) is not None:
+            return beside_the_search(message)
         self.prompts.append(message)
         if self.text is None:
             from app.services.llm_service import LLMServiceError
@@ -105,6 +108,25 @@ def not_a_listing(message: str):
 
     return LLMResponse(text='{"resposta": "A"}', model="pre", response_format=ResponseFormatObject(type="json_object"),
                        parsed_json={"resposta": "A"}, finish_reason="stop")
+
+
+def is_request_reading(message: str) -> bool:
+    """`message` é a leitura do pedido, a pergunta que o pré-processamento faz a cada mensagem de texto?"""
+    return "Devolve o JSON da leitura desta mensagem" in str(message)
+
+
+def beside_the_search(message: str):
+    """A resposta de um modelo falso às perguntas que se fazem a cada mensagem, antes da pesquisa: a das
+    listagens (ver `not_a_listing`) e a leitura do pedido, a que responde com um JSON sem leitura (o seguimento
+    fica com as regras). None se `message` for outro pedido. Os testes da pesquisa não as contam nos pedidos
+    ao modelo."""
+    if is_request_reading(message):
+        from app.schemas.chat import ResponseFormatObject
+        from app.services.llm_service import LLMResponse
+
+        return LLMResponse(text="{}", model="pre", response_format=ResponseFormatObject(type="json_object"),
+                           parsed_json={}, finish_reason="stop")
+    return not_a_listing(message)
 
 
 class _Base(unittest.TestCase):

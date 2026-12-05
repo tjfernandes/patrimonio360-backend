@@ -1,4 +1,4 @@
-"""Casos de medição da leitura do pedido pelo modelo de pré-processamento (CHAT_REQUEST_READING).
+"""Casos de medição da leitura do pedido pelo modelo de pré-processamento.
 
 Não é um teste automático: precisa do modelo real. Mede-se com o prompt de
 app/prompts/query_planner_prompts.py (build_request_reading_prompt), 3 execuções por caso;

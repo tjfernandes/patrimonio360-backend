@@ -27,10 +27,11 @@ class _RouterCalled(RuntimeError):
 
 class _FailingLLM:
     def __init__(self) -> None:
-        self.calls = 0
+        self.calls, self.steps = 0, []
 
-    async def generate(self, **_kwargs):
+    async def generate(self, **kwargs):
         self.calls += 1
+        self.steps.append(kwargs.get("step"))
         raise _RouterCalled("LLM chamado")
 
 
@@ -81,7 +82,8 @@ class TestSmalltalkFastPath(unittest.TestCase):
 
         for text in ["Olá", "olá!", "Bom dia", "hello", "Tudo bem?"]:
             response = asyncio.run(service.handle_message(_request(text), status_cb=status_cb))
-            self.assertEqual(llm.calls, 0, text)
+            # nem router nem resposta do modelo: só a leitura do pedido, que se faz a cada mensagem de texto
+            self.assertEqual(set(llm.steps), {"leitura_do_pedido"}, text)
             self.assertTrue(response.reply, text)
             self.assertEqual(response.model_hint, "deterministic:smalltalk")
             self.assertEqual(response.artifact_results, [])

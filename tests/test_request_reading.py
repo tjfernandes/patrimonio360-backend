@@ -1,5 +1,5 @@
-"""Pesquisa do chat, Bloco C: leitura do pedido pelo modelo de pré-processamento
-(CHAT_REQUEST_READING). O modelo é simulado; a medição com o modelo real usa os
+"""Pesquisa do chat, Bloco C: leitura do pedido pelo modelo de pré-processamento.
+O modelo é simulado; a medição com o modelo real usa os
 casos de tests/request_reading_cases.py (docs/pesquisa-bloco-c.md).
 """
 from __future__ import annotations
@@ -55,9 +55,6 @@ FOLLOW_UP = _state(("user", "Onde estão as Tentações de Santo Antão?"), ("as
 
 
 class TestFlagAndPrompt(unittest.TestCase):
-    def test_off_by_default(self) -> None:
-        self.assertIs(Settings(_env_file=None).CHAT_REQUEST_READING, False)
-
     def test_prompt_has_the_three_fields_the_museum_and_the_conversation(self) -> None:
         prompt = build_request_reading_prompt(museum_name="Museu Nacional de Arte Antiga",
                                               history_lines=["Visitante: Olá", "Guia: mostrou 1 peça: Custódia (740 Our)"], message="Quem a fez?")
@@ -198,20 +195,20 @@ class TestGuardrail(unittest.TestCase):
                                                            from_request_reading=from_reading)
 
     def test_other_rewrites_keep_the_old_rules(self) -> None:
-        on = _service(CHAT_REQUEST_READING=True)
+        on = _service()
         self.assertEqual(self._resolve(on, "Who made the Tentações de Santo Antão?", from_reading=False), ("And who made it?", "user_message"))
         self.assertEqual(self._resolve(on, "obras de Bosch", "E desse autor?", from_reading=False)[1], "user_message")
 
     def test_a_full_sentence_may_bring_short_function_words(self) -> None:
-        on = _service(CHAT_REQUEST_READING=True)
+        on = _service()
         self.assertEqual(self._resolve(on, "Quem pintou as Tentações de Santo Antão e por que razão?", "Quem o pintou e por que razão?")[1], "router_rewrite")
 
     def test_on_the_titles_and_authors_of_the_shown_cards_are_accepted(self) -> None:
-        on = _service(CHAT_REQUEST_READING=True)
+        on = _service()
         self.assertEqual(self._resolve(on, "Who made the Tentações de Santo Antão?"), ("Who made the Tentações de Santo Antão?", "router_rewrite"))
 
     def test_on_invented_words_are_still_rejected(self) -> None:
-        on = _service(CHAT_REQUEST_READING=True)
+        on = _service()
         self.assertEqual(self._resolve(on, "Who made the Mona Lisa?")[1], "user_message")
 
     def test_last_shown_card_texts(self) -> None:

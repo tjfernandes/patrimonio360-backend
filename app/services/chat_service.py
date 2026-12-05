@@ -5567,14 +5567,13 @@ class ChatService:
             message=payload.message,
             state=state,
         )
-        # CHAT_REQUEST_READING: o modelo de pré-processamento diz se a mensagem é
+        # A leitura do pedido: o modelo de pré-processamento diz se a mensagem é
         # um seguimento e reescreve-a por inteiro. Substitui a decisão das
         # expressões regulares acima; o pedido reescrito entra mais abaixo como
         # reescrita e passa pelo guarda-corpo de _resolve_contextual_retrieval_query.
         reading_request = ""
         if (
-            bool(getattr(self.settings, "CHAT_REQUEST_READING", False))
-            and requested_format.type == "text"
+            requested_format.type == "text"
             and not self._selected_artifact_from_metadata(payload.metadata if isinstance(payload.metadata, dict) else None)
         ):
             reading = await self._read_request_with_llm(message=payload.message, state=state, museum_name=payload.museum_name)
@@ -10886,7 +10885,7 @@ class ChatService:
             return original, "user_message"
         # A heurística de língua (listas de palavras) rejeita «Who made the
         # Tentações de Santo Antão?»: pergunta em inglês com o título da ficha.
-        # No pedido reescrito pela leitura (CHAT_REQUEST_READING) a língua já
+        # No pedido reescrito pela leitura do pedido a língua já
         # foi decidida pelo modelo; o anti-invenção abaixo continua a valer.
         if not from_request_reading and self._has_query_language_mismatch(original, candidate):
             return original, "user_message"
@@ -10985,9 +10984,9 @@ class ChatService:
         state: ChatSessionState,
         museum_name: str | None,
     ) -> dict[str, Any] | None:
-        """Leitura do pedido pelo modelo de pré-processamento (CHAT_REQUEST_READING).
+        """Leitura do pedido pelo modelo de pré-processamento.
         Devolve None se a chamada falhar ou a resposta não for a pedida: o
-        fluxo segue então como sem a flag.
+        seguimento decide-se então pelas expressões regulares.
         """
         cleaned = (message or "").strip()
         if not cleaned:
