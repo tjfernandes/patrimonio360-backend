@@ -257,6 +257,26 @@ class TestInTheSearch(_Flow):
         # a terceira página também (o pedido vem guardado com a pesquisa)
         self.assertTrue(all(card.card_summary for card in self._page(service, response, 3).artifact_results))
 
+    def test_see_more_results_of_a_search_paged_from_the_stored_results(self) -> None:
+        # a pesquisa pelo aspeto (multimodal_text) não volta ao OpenSearch: pagina os resultados guardados
+        pre = _FlowThinker(cards=self.ALL, only="B")
+        service, _llm = self._flow(pre, "x", **self.FLAGS)
+        text_search = service._retrieve_context
+
+        async def by_appearance(**kwargs):
+            context, count, docs, request = await text_search(**kwargs)
+            return context, count, docs, {**request, "kind": "multimodal_text"}
+
+        service._retrieve_context = by_appearance
+        response, _streamed = self._ask(service, self.OTHERS)
+        self.assertTrue(all(card.card_summary for card in response.artifact_results))
+        searches = len(service.opensearch_gateway.search_calls)
+        page = self._page(service, response)
+        self.assertEqual(len(service.opensearch_gateway.search_calls), searches)
+        self.assertTrue(page.artifact_results)
+        self.assertEqual([card.card_summary for card in page.artifact_results],
+                         [f"frase de {card.title}." for card in page.artifact_results])
+
     def test_see_more_results_falls_back_to_the_record_when_the_model_is_down(self) -> None:
         pre = _FlowThinker(cards=self.ALL, only="B")
         service, _llm = self._flow(pre, "x", **self.FLAGS)

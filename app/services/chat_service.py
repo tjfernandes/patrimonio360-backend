@@ -2396,6 +2396,10 @@ class ChatService:
             page_size=payload.results_page_size,
             default_page_size=default_page_size,
         )
+        # as pesquisas que paginam pelos resultados guardados (pelo aspeto, por n.º de inventário) também
+        paged_artifacts = await self._results_page_card_summaries(
+            request=retrieval_request, cards=paged_artifacts, language=payload.language
+        )
         reply = await self._generate_results_page_reply(
             payload=payload,
             request=retrieval_request,
