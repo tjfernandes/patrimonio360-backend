@@ -1,4 +1,4 @@
-"""Contagens e listagens pelos campos enriquecidos (CHAT_ENRICHED_FIELDS) e as regras que os produzem.
+"""Contagens e listagens pelos campos enriquecidos e as regras que os produzem.
 
     python -m unittest tests.test_enriched_fields
 """
@@ -171,10 +171,8 @@ class _EnrichedGateway(_AnalyticsGateway):
 
 
 class TestCountByEnrichedFields(TestFastPath):
-    """Herda os testes da analítica: com a flag ligada, o que não é valor das listas fica exatamente como era."""
-
-    def _service_with(self, gateway, **flags):
-        return super()._service_with(gateway, **{"CHAT_ENRICHED_FIELDS": True, **flags})
+    """Herda os testes da analítica: o que não é valor das listas conta-se pelo texto das fichas, como num museu sem
+    enriquecimento."""
 
     def test_count_reads_the_subject_as_an_object_type(self) -> None:
         gateway = _EnrichedGateway(DOCS, total_all=2, total_dated=2)
@@ -211,24 +209,15 @@ class TestCountByEnrichedFields(TestFastPath):
         asyncio.run(self._service_with(gateway).handle_message(self._request("quantas cadeiras há?")))
         self.assertEqual(gateway.calls[0]["subject"], "cadeiras")
 
-    def test_flag_off_never_asks_the_enrichment(self) -> None:
-        gateway = _EnrichedGateway(DOCS)
-        asyncio.run(self._service_with(gateway, CHAT_ENRICHED_FIELDS=False).handle_message(self._request("quantas cadeiras há?")))
-        self.assertEqual((gateway.calls[0]["subject"], gateway.enriched_calls), ("cadeiras", []))
-
-    def test_search_filter_asks_only_with_both_flags(self) -> None:
+    def test_search_filter(self) -> None:
         gateway = _EnrichedGateway(DOCS, vocabulary={"enr_tipo": ["pintura"], "enr_foto_palavras": ["animal"]}, ids=("a-9",))
-        service = self._service_with(gateway, CHAT_ENRICHED_SEARCH_FILTER=True)
+        service = self._service_with(gateway)
         self.assertEqual(asyncio.run(service._enriched_search_filter("pinturas com animais", museum_id="mnt")),
                          {"ids": ["a-9"], "read_as": "enr_tipo=pintura E enr_foto_palavras=animal", "pieces": 1})
         self.assertIsNone(asyncio.run(service._enriched_search_filter("mostra-me cadeiras", museum_id="mnt")))
         self.assertIsNone(asyncio.run(service._enriched_search_filter("pinturas com animais", museum_id=None)))
         vazio = _EnrichedGateway(DOCS, vocabulary={"enr_tipo": ["pintura"], "enr_foto_palavras": ["animal"]}, ids=())
-        self.assertIsNone(asyncio.run(self._service_with(vazio, CHAT_ENRICHED_SEARCH_FILTER=True)._enriched_search_filter("pinturas com animais", museum_id="mnt")))
-        desligado = self._service_with(gateway)                                # só CHAT_ENRICHED_FIELDS
-        gateway.enriched_calls.clear()
-        self.assertIsNone(asyncio.run(desligado._enriched_search_filter("pinturas com animais", museum_id="mnt")))
-        self.assertEqual(gateway.enriched_calls, [])
+        self.assertIsNone(asyncio.run(self._service_with(vazio)._enriched_search_filter("pinturas com animais", museum_id="mnt")))
 
     def test_a_failing_enrichment_keeps_the_old_count(self) -> None:
         class _Broken(_EnrichedGateway):

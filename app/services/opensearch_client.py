@@ -3389,7 +3389,7 @@ class OpenSearchGateway:
             "query_body": body,
         }
 
-    # ----- Campos enriquecidos (CHAT_ENRICHED_FIELDS): índice OPENSEARCH_INDEX_ENRICHMENT ----- #
+    # ----- Campos enriquecidos: índice OPENSEARCH_INDEX_ENRICHMENT ----- #
 
     def _enriched_vocabulary_sync(self, *, museum_id: str, fields: tuple[str, ...]) -> dict[str, list[str]]:
         """Os valores que o museu tem em cada campo enriquecido, como estão escritos

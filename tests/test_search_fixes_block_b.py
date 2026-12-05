@@ -141,6 +141,9 @@ class _Gateway:
     def __init__(self) -> None:
         self.search_calls: list[dict] = []
 
+    async def enriched_vocabulary(self, *, museum_id, fields):
+        return {field: [] for field in fields}   # museu sem campos enriquecidos
+
     async def fetch_images_by_artifact_ids(self, **_kwargs):
         return []
 

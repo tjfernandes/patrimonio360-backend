@@ -82,12 +82,10 @@ class Settings(BaseSettings):
     # Contagens e listagens pelos campos enriquecidos (docs/enriquecimento-por-campos.md): «quantas cadeiras há?»
     # conta as peças cujo tipo é cadeira, e não as fichas em que a palavra aparece; «que materiais há?» lista os
     # materiais normalizados. Só entra quando todas as palavras do assunto são valores das listas e o museu tem
-    # enriquecimento; senão fica tudo como sem a flag.
-    CHAT_ENRICHED_FIELDS: bool = False
-    # Com CHAT_ENRICHED_FIELDS: um pedido de pesquisa que junta um tipo de peça ao que se vê nela («pinturas com
+    # enriquecimento (índice OPENSEARCH_INDEX_ENRICHMENT); senão a contagem faz-se pelo texto das fichas.
+    # Um pedido de pesquisa que junta um tipo de peça ao que se vê nela («pinturas com
     # animais») fica limitado às peças desse tipo em que o modelo de visão viu isso na fotografia, e a fusão com as
     # legendas não entra (traria peças de outros tipos). Qualquer outro pedido fica como estava.
-    CHAT_ENRICHED_SEARCH_FILTER: bool = False
     # Ficha do autor: o retrato (image_url e créditos) lê-se deste ficheiro. Os
     # retratos vêm da Wikidata/Wikimedia Commons (docs/retratos-dos-autores.md).
     AUTHOR_PORTRAITS_PATH: str | None = None
@@ -161,7 +159,7 @@ class Settings(BaseSettings):
     OPENSEARCH_INDEX_CONJUNTO: str = "cultural_heritage_sets"
     OPENSEARCH_INDEX_EXPOSICAO: str = "cultural_heritage_exhibitions"
     # Campos enriquecidos por regras (tipo de objeto, materiais, técnicas…), um documento por peça com o mesmo
-    # artifact_id; escrito pelo tools/enriquecimento e lido só com CHAT_ENRICHED_FIELDS.
+    # artifact_id; escrito pelo tools/enriquecimento. Sem o índice, ou num museu sem documentos nele, nada muda.
     OPENSEARCH_INDEX_ENRICHMENT: str = "cultural_heritage_enrichment_v1"
     # Top N de artefactos por conjunto / exposicao a mostrar no modal.
     CHAT_RELATED_ARTIFACTS_TOP_K: int = 24

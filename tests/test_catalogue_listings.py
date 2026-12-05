@@ -50,6 +50,9 @@ class _ListingGateway:
         self.facet_calls: list[dict] = []
         self.artifact_calls: list[dict] = []
 
+    async def enriched_vocabulary(self, *, museum_id, fields):
+        return {field: [] for field in fields}   # museu sem campos enriquecidos
+
     async def aggregate_facet(self, **kwargs):
         self.facet_calls.append(kwargs)
         values = list(self.VALUES[kwargs["field"]])

@@ -6050,7 +6050,7 @@ class ChatService:
             # retrieval textual tenha sido tentado (kind=="text").
             # Numa lista fechada (Tesouros Nacionais) a fusão visual não entra:
             # traria peças de fora da lista.
-            # O mesmo com o filtro «tipo + o que se vê» (CHAT_ENRICHED_SEARCH_FILTER): as legendas trariam outros tipos.
+            # O mesmo com o filtro «tipo + o que se vê» dos campos enriquecidos: as legendas trariam outros tipos.
             if (
                 str(retrieval_request.get("kind") or "") == "text"
                 and not self._is_treasure_list_request(retrieval_request)
@@ -8288,7 +8288,7 @@ class ChatService:
                 return True
         return False
 
-    # ----- Campos enriquecidos (CHAT_ENRICHED_FIELDS) ----- #
+    # ----- Campos enriquecidos ----- #
 
     async def _enriched_vocabulary(self, museum_id: str | None) -> dict[str, list[str]]:
         """Os valores que o museu tem nos campos enriquecidos, guardados dez minutos.
@@ -8310,9 +8310,9 @@ class ChatService:
     ) -> list[str] | None:
         """As peças que o assunto de uma contagem designa, lido pelos campos
         enriquecidos («cadeiras» → tipo de objeto; «prata» → material). None quando
-        não se aplica: flag desligada, museu sem enriquecimento, ou uma palavra do
-        assunto que não é valor de nenhuma lista. Aí a contagem fica como era."""
-        if not bool(getattr(self.settings, "CHAT_ENRICHED_FIELDS", False)) or not subject or not museum_id:
+        não se aplica: museu sem enriquecimento, ou uma palavra do assunto que
+        não é valor de nenhuma lista. Aí a contagem faz-se pelo texto das fichas."""
+        if not subject or not museum_id:
             return None
         try:
             vocabulary = await self._enriched_vocabulary(museum_id)
@@ -8330,12 +8330,9 @@ class ChatService:
         return ids
 
     async def _enriched_search_filter(self, query: str, *, museum_id: str | None) -> dict[str, Any] | None:
-        """As peças a que um pedido de pesquisa fica limitado (CHAT_ENRICHED_SEARCH_FILTER), ou None: flags
-        desligadas, museu sem enriquecimento, pedido que não é «tipo + o que se vê», ou nenhuma peça assim."""
-        if not museum_id or not (
-            bool(getattr(self.settings, "CHAT_ENRICHED_FIELDS", False))
-            and bool(getattr(self.settings, "CHAT_ENRICHED_SEARCH_FILTER", False))
-        ):
+        """As peças a que um pedido de pesquisa fica limitado, ou None: museu sem enriquecimento, pedido que
+        não é «tipo + o que se vê», ou nenhuma peça assim."""
+        if not museum_id:
             return None
         try:
             clauses = enriched_fields.match_search(query, await self._enriched_vocabulary(museum_id))
@@ -8401,7 +8398,7 @@ class ChatService:
                     return None
                 enriched_field = {"materials": "enr_materiais", "techniques": "enr_tecnicas"}.get(facet.key)
                 if (
-                    enriched_field and museum_id and bool(getattr(self.settings, "CHAT_ENRICHED_FIELDS", False))
+                    enriched_field and museum_id
                     and any((await self._enriched_vocabulary(museum_id)).values())
                 ):
                     # os valores normalizados («prata», «madeira») em vez do texto livre do campo

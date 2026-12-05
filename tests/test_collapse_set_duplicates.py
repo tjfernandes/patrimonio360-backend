@@ -152,6 +152,9 @@ class _Gateway:
     def __init__(self, docs=PRODUCAO) -> None:
         self.docs, self.calls = docs, []
 
+    async def enriched_vocabulary(self, *, museum_id, fields):
+        return {field: [] for field in fields}   # museu sem campos enriquecidos
+
     async def search_relevant_context_page(self, *, from_offset, page_size, **kwargs):
         self.calls.append({"from_offset": from_offset, "page_size": page_size, **kwargs})
         return SimpleNamespace(results=[dict(d) for d in self.docs[from_offset:from_offset + page_size]],

@@ -1,4 +1,4 @@
-"""O assunto de uma contagem lido pelos campos enriquecidos (CHAT_ENRICHED_FIELDS).
+"""O assunto de uma contagem lido pelos campos enriquecidos.
 
 «Quantas cadeiras há?» contava as fichas em que a palavra «cadeira» aparece no título,
 na técnica ou na descrição: entram pinturas com uma cadeira e cadeirais. Com os campos
@@ -20,7 +20,7 @@ import unicodedata
 # campos em que se procura o assunto, por esta ordem
 SUBJECT_FIELDS = ("enr_tipo", "enr_materiais", "enr_tecnicas", "enr_funcao", "enr_origem_pais", "enr_temas_palavras",
                   "enr_foto_palavras")
-# Na pesquisa (CHAT_ENRICHED_SEARCH_FILTER) só servem de filtro os campos que cobrem quase todas as peças: o tipo
+# Na pesquisa só servem de filtro os campos que cobrem quase todas as peças: o tipo
 # (99%) e o que se vê na fotografia (99%). O material (21% nas esculturas) e a origem (33%) deixavam de fora peças
 # certas: em «peças vindas do Japão», os biombos Namban, cuja ficha não tem centro de produção.
 SEARCH_FIELDS = ("enr_tipo", "enr_foto_palavras")
