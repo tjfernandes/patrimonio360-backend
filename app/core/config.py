@@ -552,13 +552,12 @@ class Settings(BaseSettings):
     POINT_VERIFY_TOP_K: int = 3
     POINT_VERIFY_MIN_SCORE: float = 0.60
     POINT_VERIFY_MIN_CONFIDENCE: float = 0.6
-    # «Ver na tour» também para as peças sem hotspot que a indexação offline
+    # «Ver na tour» vale também para as peças sem hotspot que a indexação offline
     # localizou num panorama (poi_tours/panorama-objects-<museu>.json). Só as
     # localizações definitivas: confirmadas pelo VLM ou por hotspot, ou aceites
     # só pelo cosseno com score ≥ TOUR_OBJECT_TARGETS_MIN_SCORE (os ficheiros
     # dos museus ainda sem verificação, 2026-10-27). O alvo leva yaw/pitch e a
     # visita vira a câmara para a peça (2026-10-31).
-    TOUR_OBJECT_TARGETS_ENABLED: bool = False
     TOUR_OBJECT_TARGETS_MIN_SCORE: float = 0.80
     # A mesma peça é localizada (e às vezes assinalada com hotspot) em vários
     # panoramas: «Ver na tour» leva àquele em que ela aparece maior, o ponto
@@ -571,12 +570,8 @@ class Settings(BaseSettings):
     TOUR_TARGETS_CLOSEST_VIEW: bool = True
     TOUR_TARGETS_CLOSEST_VIEW_HOPS: int = 2
     # Percursos temáticos gerados em conversa (2026-11-09, app/services/route_planning/).
-    # Tudo atrás de CHAT_ROUTE_PLANNING: com a flag desligada nenhuma resposta muda.
-    CHAT_ROUTE_PLANNING: bool = False
-    # F12 do Bloco A: os séculos e anos propostos pelo LLM do tema só entram
-    # quando o pedido fala de época (século, anos, um ano de 4 dígitos). Desligada,
-    # qualquer dígito serve e «30 minutos» deixava entrar um século inventado.
-    ROUTE_THEME_STRICT_TIME_MENTION: bool = False
+    # Os séculos e anos propostos pelo LLM do tema só entram quando o pedido fala
+    # de época (século, anos, um ano de 4 dígitos): «30 minutos» não é uma época.
     ROUTE_STOPS_INDEX: str = "cultural_heritage_tour_stops_v1"   # paragens enriquecidas (indexer)
     ROUTE_THEME_LLM: bool = True          # o LLM completa as facetas que as regras não apanharam (JSON)
     ROUTE_THEME_MAX_TOKENS: int = 600     # o JSON do tema não cabe nos LLM_MAX_TOKENS_JSON do chat (200 cortava-o)

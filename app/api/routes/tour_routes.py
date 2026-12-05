@@ -1,4 +1,4 @@
-"""Endpoints auxiliares dos percursos temáticos (CHAT_ROUTE_PLANNING).
+"""Endpoints auxiliares dos percursos temáticos.
 
   GET  /api/v1/chat/tour/routes/{route_id}          o percurso da cache (route_id da resposta do chat)
   POST /api/v1/chat/tour/routes/{route_id}/adjust   {action: shorter|only_room|swap_stop, room?, stop_index?}
@@ -14,7 +14,6 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from app.core.config import get_settings
 from app.schemas.chat import RoutePlan
 from app.services.chat_service import ChatService, get_chat_service
 
@@ -28,14 +27,8 @@ class RouteAdjustRequest(BaseModel):
     language: str | None = None
 
 
-def _enabled() -> None:
-    if not bool(getattr(get_settings(), "CHAT_ROUTE_PLANNING", False)):
-        raise HTTPException(status_code=404, detail="Not found")
-
-
 @router.get("/tour/routes/{route_id}", response_model=RoutePlan)
 async def get_route(route_id: str) -> RoutePlan:
-    _enabled()
     from app.services.route_planning.service import get_stored_route
 
     stored = get_stored_route(route_id)
@@ -46,7 +39,6 @@ async def get_route(route_id: str) -> RoutePlan:
 
 @router.post("/tour/routes/{route_id}/adjust", response_model=RoutePlan)
 async def adjust_route(route_id: str, body: RouteAdjustRequest, service: ChatService = Depends(get_chat_service)) -> RoutePlan:
-    _enabled()
     from app.services.route_planning.service import adjust_route as _adjust
 
     if body.action == "only_room" and not (body.room or "").strip():

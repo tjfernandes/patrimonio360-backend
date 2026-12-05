@@ -1,4 +1,4 @@
-"""Prompts dos percursos temáticos (CHAT_ROUTE_PLANNING).
+"""Prompts dos percursos temáticos.
 
 Dois usos: interpretar o tema do pedido em facetas (JSON, temperatura 0, só
 valores das listas fechadas do vocabulário visual) e narrar cada paragem — a

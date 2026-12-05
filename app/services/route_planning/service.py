@@ -1,7 +1,7 @@
 """Resposta do chat para a intenção `plan_route`, ajustes e narração das paragens.
 
-Entra por `maybe_answer_route` (chamado por ChatService.handle_message só com
-CHAT_ROUTE_PLANNING): intenção explícita em metadata.intent ou por regras
+Entra por `maybe_answer_route` (chamado por ChatService.handle_message):
+intenção explícita em metadata.intent ou por regras
 (theme.is_route_request). O fluxo é
 
   tema (regras + LLM opcional) → candidatos (4 ramos + RRF, candidates.py)
@@ -231,7 +231,6 @@ async def interpret_theme(chat: Any, message: str, *, museum_name: str | None, l
             parsed = None
     return merge_llm_facets(
         facets, parsed if isinstance(parsed, dict) else None, vocabulary=vocabulary, message=message,
-        strict_time=bool(getattr(_settings(chat), "ROUTE_THEME_STRICT_TIME_MENTION", False)),
     )
 
 

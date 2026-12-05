@@ -1,4 +1,4 @@
-"""Percursos temáticos (CHAT_ROUTE_PLANNING): grafo, tema, planeador, resposta do chat.
+"""Percursos temáticos: grafo, tema, planeador, resposta do chat.
 
     python -m unittest tests.test_route_planning
 """
@@ -374,8 +374,8 @@ class TestService(_Base):
             _stop("d", "p4", "Sala C"), _stop("e", "p5", "Sala C", colors=("amarelo",)),
         ]
 
-    def _route_service(self, *, enabled=True, llm=None, **overrides):
-        values = {"CHAT_ROUTE_PLANNING": enabled, "ROUTE_THEME_LLM": llm is not None, "ROUTE_MIN_FUSION_SCORE": 0.0}
+    def _route_service(self, *, llm=None, **overrides):
+        values = {"ROUTE_THEME_LLM": llm is not None, "ROUTE_MIN_FUSION_SCORE": 0.0}
         values.update(overrides)
         settings = self._settings(**values)
         service = self._service(settings, llm=llm)
@@ -386,14 +386,6 @@ class TestService(_Base):
         service._route_graph_store = TourGraphStore(self._tmp.name, check_interval=0.0)
         service._route_store = RouteStore(600)
         return service
-
-    def test_flag_off_does_not_plan(self) -> None:
-        service = self._route_service(enabled=False)
-        # com a flag desligada o pedido segue o caminho normal: o router (LLM) é chamado e falha
-        from tests.test_tour_location import _RouterCalled
-
-        with self.assertRaises(_RouterCalled):
-            asyncio.run(service.handle_message(self._request("Faz-me um percurso sobre azul-cobalto no século XVII")))
 
     def test_plan_route_response_contract(self) -> None:
         service = self._route_service()

@@ -214,9 +214,9 @@ class TestAuthorInTourCount(_WithObjects):
     38090 e 4703/4704, e peças localizadas no panorama: 777 (confirmada) e 999
     (cosseno acima do limiar); a 888 fica abaixo do limiar e a 0000 não está."""
 
-    def _answer(self, cards: list[ArtifactResult], *, inventories: list[str] | None, objects: bool = True,
+    def _answer(self, cards: list[ArtifactResult], *, inventories: list[str] | None,
                 targets: list[TourNavigationTarget] | None = None):
-        settings = self._settings(TOUR_OBJECT_TARGETS_ENABLED=objects)
+        settings = self._settings()
         service = self._service(settings)
         service._panorama_object_store = self.store
         service._preprocess_llm_service = _Preprocess("A")
@@ -248,10 +248,6 @@ class TestAuthorInTourCount(_WithObjects):
         self.assertEqual(response.author.in_tour_count, 4)
         self.assertEqual(response.author.artifact_count, 18)   # a contagem das fichas não muda
         self.assertEqual(gateway.inventory_calls, [{"museum_slug": "mnt", "museum_id": "mnt", "creator_ids": ["a:lopes"]}])
-
-    def test_without_object_targets_only_hotspots_count(self) -> None:
-        response, _ = self._answer([_piece("19663", "a:lopes")], inventories=["19663", "5262", "777", "999"], objects=False)
-        self.assertEqual(response.author.in_tour_count, 2)
 
     def test_a_piece_with_two_hotspots_counts_once(self) -> None:
         # 5262 e 38090 têm dois hotspots cada (Sala da Música e Sala Cantonal)

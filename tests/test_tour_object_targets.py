@@ -1,5 +1,5 @@
 """«Ver na tour» para peças sem hotspot, localizadas offline num panorama
-(TOUR_OBJECT_TARGETS_ENABLED; poi_tours/panorama-objects-<museu>.json).
+(poi_tours/panorama-objects-<museu>.json).
 
     python -m unittest tests.test_tour_object_targets
 """
@@ -57,7 +57,7 @@ class _WithObjects(_Base):
         self.store = PanoramaObjectStore(self._tmp.name, check_interval=0.0)
 
     def _enabled(self, **overrides):
-        settings = self._settings(TOUR_OBJECT_TARGETS_ENABLED=True, **overrides)
+        settings = self._settings(**overrides)
         service = self._service(settings)
         service._panorama_object_store = self.store
         return service
@@ -114,12 +114,6 @@ class TestResolveTargets(_WithObjects):
         {"inventory_number": "1010"},   # sem hotspot, panorama sem sala
         {"inventory_number": "4242"},   # não localizada
     ]
-
-    def test_disabled_keeps_hotspots_only(self) -> None:
-        service = self._service()
-        service._panorama_object_store = self.store
-        targets = service._resolve_navigation_targets(museum_slug="mnt", museum_id="mnt", docs=self.DOCS)
-        self.assertEqual([(t.inventory_id, t.source) for t in targets], [("19663", "hotspot")])
 
     def test_enabled_adds_objects_for_pieces_without_hotspot(self) -> None:
         service = self._enabled()
@@ -193,7 +187,7 @@ class TestDetailContextTargets(_WithObjects):
     alvo à mesma peça relacionada (2026-11-20: a ficha só dava hotspots)."""
 
     def _service_with_related(self, **overrides):
-        settings = self._settings(**{"TOUR_OBJECT_TARGETS_ENABLED": True, **overrides})
+        settings = self._settings(**overrides)
         service = self._service(settings)
         service._panorama_object_store = self.store
         service.opensearch_gateway = _RelatedGateway()
@@ -224,11 +218,6 @@ class TestDetailContextTargets(_WithObjects):
         self.assertEqual((targets["777"]["source"], targets["777"]["panorama_key"], targets["777"]["yaw"], targets["777"]["pitch"]),
                          ("object", "pan_musica", 33.3, -4.4))
         self.assertIsNone(targets["4242"])
-
-    def test_they_agree_with_object_targets_off_too(self) -> None:
-        detail, page = self._both(self._service_with_related(TOUR_OBJECT_TARGETS_ENABLED=False))
-        self.assertEqual(self._targets(detail), self._targets(page))
-        self.assertIsNone(self._targets(detail)["777"])
 
     def test_in_tour_follows_the_target(self) -> None:
         for items in self._both(self._service_with_related()):
@@ -298,7 +287,7 @@ class _WithGraph(_Base):
         self.graph = TourGraph(GRAPH)
 
     def _enabled(self, **overrides):
-        service = self._service(self._settings(TOUR_OBJECT_TARGETS_ENABLED=True, **overrides))
+        service = self._service(self._settings(**overrides))
         service._panorama_object_store = self.store
         return service
 
@@ -394,12 +383,6 @@ class TestClosestTargets(_WithGraph):
         service = self._enabled()
         targets = service._resolve_navigation_targets(museum_slug="mnt", museum_id="mnt", docs=[{"inventory_number": "38090"}, {"inventory_number": "5262"}])
         self.assertEqual([(t.overlay_id, t.panorama_key) for t in targets], [("ov3", "pan_musica_2"), ("ov2", "pan_musica")])
-
-    def test_hotspots_do_not_need_object_targets(self) -> None:
-        service = self._service(self._settings())
-        service._panorama_object_store = self.store
-        self.assertEqual(self._panorama(service, "38090"), "pan_cantonal_2")
-        self.assertIsNone(self._panorama(service, "2001"))   # sem TOUR_OBJECT_TARGETS_ENABLED não há alvos de objetos
 
     def test_disabled_keeps_the_first_hotspots(self) -> None:
         service = self._enabled(TOUR_TARGETS_CLOSEST_VIEW=False)

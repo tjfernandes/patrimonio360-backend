@@ -12,7 +12,7 @@ identificar (experiência, 2026-10-26).
 Desde 2026-10-31 o mesmo ficheiro dá «Ver na tour» às peças sem hotspot:
 `locate()` diz em que panorama e para onde (yaw, pitch) uma peça foi
 localizada com segurança, e `object_navigation_target()` faz dela um alvo de
-navegação (TOUR_OBJECT_TARGETS_ENABLED, chat_service._resolve_target_dicts).
+navegação (chat_service._resolve_target_dicts).
 
 A mesma peça é quase sempre localizada em vários panoramas (no MNAA, 580 das
 798 peças sem hotspot). «Ver na tour» leva ao panorama em que ela aparece

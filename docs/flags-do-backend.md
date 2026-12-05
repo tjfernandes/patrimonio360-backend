@@ -83,6 +83,14 @@ desse caminho. A classificação foi feita flag a flag, mas sem correr o backend
   entra no ramo lexical. Com o «ver mais» por template saiu o caminho que pedia a frase ao LLM (o prompt e os dois
   auxiliares que só ele usava).
 
+- **Os percursos e o «Ver na tour»** (3): `CHAT_ROUTE_PLANNING`, `TOUR_OBJECT_TARGETS_ENABLED` e
+  `ROUTE_THEME_STRICT_TIME_MENTION` passaram a comportamento fixo: os percursos temáticos estão sempre ativos (o
+  chat e os endpoints `/chat/tour/routes/…`, que deixaram de responder 404 com a flag desligada), o «Ver na tour»
+  vale também para as peças localizadas offline nos panoramas, e os séculos propostos pelo LLM do tema só entram
+  quando o pedido fala de época. Sem ficheiro de objetos de um museu ficam só os hotspots, sem grafo o percurso
+  segue a ordem da visita, e com poucas paragens a resposta é a de «não há percurso». Uma instalação sem o índice
+  das paragens (`ROUTE_STOPS_INDEX`) não foi testada: já não há flag para desligar os percursos nela.
+
 As contagens e as listas abaixo são as de 2026-12-05, antes destas saídas.
 
 ## 1. Passar a comportamento fixo (53)

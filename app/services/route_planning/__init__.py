@@ -1,4 +1,4 @@
-"""Percursos temáticos gerados em conversa (CHAT_ROUTE_PLANNING, 2026-11-09).
+"""Percursos temáticos gerados em conversa (2026-11-09).
 
 O visitante pede «faz-me um percurso sobre azul-cobalto no século XVII» e a
 Amália devolve um percurso de 3 a 10 paragens pela visita virtual, ordenado
