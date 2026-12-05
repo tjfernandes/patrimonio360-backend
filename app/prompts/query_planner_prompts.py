@@ -312,7 +312,7 @@ def build_visual_request_prompt(*, message: str) -> str:
 
 
 def build_listing_request_prompt(*, message: str) -> str:
-    """O visitante pede uma lista do que existe no museu? (CHAT_CATALOGUE_LISTINGS)
+    """O visitante pede uma lista do que existe no museu? (listagens do acervo)
 
     As letras B a H são listagens; ver LISTING_FACETS em catalogue_analytics.py.
     Redação medida a 2026-11-17 (tests/listing_request_cases.py), junto com

@@ -1,4 +1,4 @@
-"""Listagens do acervo (CHAT_CATALOGUE_LISTINGS): «que autores há?», «que tipos de peças tem o museu?».
+"""Listagens do acervo: «que autores há?», «que tipos de peças tem o museu?».
 
 O modelo de pré-processamento aqui é um guião; a redação dos dois prompts mede-se
 com o modelo real (tests/listing_request_cases.py).
@@ -59,7 +59,7 @@ class _ListingGateway:
 
     async def aggregate_artifacts(self, **kwargs):
         self.artifact_calls.append(kwargs)
-        return {"docs": [], "total_all": 100, "total_dated": 90, "total_attributed": 0, "centuries": [(1701, 30), (1801, 60)], "creators": [], "query_body": {}}
+        return {"docs": [], "total_all": 100, "total_dated": 90, "total_attributed": 0, "centuries": [(18, 30), (19, 60)], "creators": [], "query_body": {}}
 
     async def fetch_images_by_artifact_ids(self, **_kwargs):
         return []
@@ -70,8 +70,7 @@ class _ListingGateway:
 
 class TestListings(_Base):
     def _service_with(self, preprocess: _Preprocess, **flags):
-        settings = self._settings(**{"CHAT_TOUR_LOCATION_ANSWERS": True, "CHAT_CATALOGUE_ANALYTICS": True, "CHAT_DETERMINISTIC_SMALLTALK": True,
-                                     "CHAT_CATALOGUE_LISTINGS": True, **flags})
+        settings = self._settings(**{"CHAT_TOUR_LOCATION_ANSWERS": True, "CHAT_DETERMINISTIC_SMALLTALK": True, **flags})
         service = self._service(settings)      # _FailingLLM: o LLM do texto final nunca pode ser chamado
         service._preprocess_llm_service = preprocess
         service.opensearch_gateway = _ListingGateway()
@@ -79,14 +78,6 @@ class TestListings(_Base):
 
     def _ask(self, service, message: str, **kwargs):
         return asyncio.run(service.handle_message(self._request(message, **kwargs)))
-
-    def test_off_by_default_the_model_is_not_asked(self) -> None:
-        self.assertFalse(Settings(_env_file=None).CHAT_CATALOGUE_LISTINGS)
-        preprocess = _Preprocess("B")
-        service = self._service_with(preprocess, CHAT_CATALOGUE_LISTINGS=False)
-        with self.assertRaises(_RouterCalled):
-            self._ask(service, "Que autores há neste museu?")
-        self.assertEqual(preprocess.asked, [])
 
     def test_creators(self) -> None:
         preprocess = _Preprocess("B")

@@ -16,7 +16,7 @@ from app.schemas.chat import ChatAuthorCard, ResponseFormatObject
 from app.services.llm_service import LLMResponse
 from tests.test_author_only_results import CATALOGO, _SearchGateway
 from tests.test_model_selects_cards import _FinalLLM
-from tests.test_tour_location import _Base
+from tests.test_tour_location import _Base, not_a_listing
 
 LOPES_CARD = ChatAuthorCard(name="Gregório Lopes", artifact_count=19, in_tour_count=4)
 OPENING = ("O museu tem 19 peças de Gregório Lopes. "
@@ -37,6 +37,8 @@ class _Pre:
         return sum(1 for prompt in self.prompts if fragment in prompt)
 
     async def generate(self, *, message, response_format=ResponseFormatObject(type="json_object"), **_kwargs):
+        if not_a_listing(message) is not None:
+            return not_a_listing(message)
         self.prompts.append(message)
         if "é o nome de quê?" in message:
             reply: object = {"resposta": self.name}

@@ -16,7 +16,7 @@ from app.prompts.chat_prompts import build_card_preselection_prompt
 from app.prompts.parts import SplitPrompt
 from app.services.llm_service import LLMResponse, get_llm_service, get_preprocess_llm_service
 from tests.test_model_selects_cards import MNAZ_DOCS, TestEndToEnd, _FinalLLM, _SearchGateway
-from tests.test_tour_location import _Base
+from tests.test_tour_location import _Base, not_a_listing
 
 DOCS = [dict(d) for d in MNAZ_DOCS]
 DOCS[4]["incorporation"] = "Convento da Madre de Deus, Lisboa"
@@ -30,6 +30,8 @@ class _PreLLM:
         self.reply, self.prompts = reply, []
 
     async def generate(self, *, message, response_format=ResponseFormatObject(type="json_object"), **_kwargs):
+        if not_a_listing(message) is not None:
+            return not_a_listing(message)
         self.prompts.append(message)
         if isinstance(self.reply, Exception):
             raise self.reply

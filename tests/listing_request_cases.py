@@ -1,4 +1,4 @@
-"""Casos de medição do reconhecimento de listagens do acervo (CHAT_CATALOGUE_LISTINGS).
+"""Casos de medição do reconhecimento de listagens do acervo.
 
 Não é um teste automático: precisa do modelo real. Mede-se com os dois prompts de
 app/prompts/query_planner_prompts.py (build_listing_request_prompt e

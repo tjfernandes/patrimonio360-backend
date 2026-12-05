@@ -27,7 +27,7 @@ from app.services.route_planning.store import RouteStore
 from app.services.route_planning.theme import merge_llm_facets, rule_facets
 from tests import test_model_selects_cards as cards_tests
 from tests import test_route_planning as route_tests
-from tests.test_tour_location import _Base
+from tests.test_tour_location import _Base, not_a_listing
 
 MNAZ_POI = cards_tests.TestEndToEnd.POI_BY_MUSEUM
 FLAGS = (
@@ -43,6 +43,8 @@ class _PreLLM:
         self.reply, self.prompts = reply, []
 
     async def generate(self, *, message, response_format=ResponseFormatObject(type="json_object"), **_kwargs):
+        if not_a_listing(message) is not None:
+            return not_a_listing(message)
         self.prompts.append(message)
         return LLMResponse(text=json.dumps(self.reply), model="pre", response_format=response_format,
                            parsed_json=self.reply, finish_reason="stop")

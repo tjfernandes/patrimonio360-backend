@@ -146,11 +146,6 @@ class Settings(BaseSettings):
     # chamada por mensagem (mediana de 0,2 a 0,3 s). Não corre com uma peça
     # selecionada nem nos percursos.
     CHAT_REQUEST_READING: bool = False
-    # O assunto de uma estatística («a mais antiga de Gregório Lopes») procura
-    # também no autor e exige todas as palavras, repartidas pelos campos. Sem
-    # isto bastava uma («Gregório» apanhava as peças de São Gregório) e o autor
-    # não contava. Assuntos de uma palavra («esculturas») ficam iguais.
-    CHAT_CATALOGUE_ANALYTICS_STRICT_SUBJECT: bool = False
     # Fichas iguais do mesmo conjunto («Botões (dez)», 38195/1 a 38195/10: título e
     # descrição iguais, só o n.º muda) juntam-se num cartão, o da ficha mais bem
     # posicionada (ou a que está na visita), com group_size e os n.ºs das outras.
@@ -158,14 +153,6 @@ class Settings(BaseSettings):
     # cheia; o «ver mais» pede desde o início e corta depois de juntar.
     CHAT_COLLAPSE_SET_DUPLICATES: bool = False
     CHAT_COLLAPSE_FETCH_FACTOR: int = 3
-    # Listagens do acervo: «que autores há?», «que tipos de peças tem o museu?»,
-    # «de que materiais são as peças?», «que estilos existem?». Uma pesquisa
-    # devolve oito peças; estas perguntas querem o que existe no museu inteiro.
-    # O modelo de pré-processamento diz se a mensagem é uma destas e de quê
-    # (duas perguntas curtas, medidas em tests/listing_request_cases.py); o
-    # OpenSearch agrega o campo em todas as fichas e a resposta sai por modelo de
-    # texto, sem cartões. Só para mensagens que não são seguimento.
-    CHAT_CATALOGUE_LISTINGS: bool = False
     # Contagens e listagens pelos campos enriquecidos (docs/enriquecimento-por-campos.md): «quantas cadeiras há?»
     # conta as peças cujo tipo é cadeira, e não as fichas em que a palavra aparece; «que materiais há?» lista os
     # materiais normalizados. Só entra quando todas as palavras do assunto são valores das listas e o museu tem
@@ -292,21 +279,11 @@ class Settings(BaseSettings):
     # modelo final). Desligada, a abertura é a do pré-processamento e o modelo
     # final não é chamado nessas respostas.
     CHAT_CARD_SUMMARIES_REWRITE_OPENING: bool = False
-    # Analítica do acervo por regras: «qual é a peça mais antiga/recente?»,
-    # «quantas peças há nesta visita?», «de que século é a maioria?», «que autor
-    # tem mais obras?». Calculado no OpenSearch (datas normalizadas a 2026-10-12);
-    # resposta por template com os factos e cartões, sem LLM, salvo com a
-    # segunda flag, que manda o LLM redigir a partir dos mesmos factos.
-    CHAT_CATALOGUE_ANALYTICS: bool = False
+    # Analítica do acervo por regras («qual é a peça mais antiga?», «quantas peças há nesta visita?», «de que
+    # século é a maioria?», «que autor tem mais obras?»): quantos cartões leva a resposta, e se o texto é
+    # redigido pelo LLM a partir dos mesmos factos em vez de sair por template.
     CHAT_CATALOGUE_ANALYTICS_CARDS: int = 24
     CHAT_CATALOGUE_ANALYTICS_LLM_WORDING: bool = False
-    # «De que século é a maioria das peças?» conta pelo campo start_century do
-    # índice em vez de um histograma de start_year. O histograma corta os séculos
-    # em …, -199, -99, 1, 101, …, o que está certo depois de Cristo e errado antes:
-    # punha o ano -500 no século VI a.C. e o -100 no II a.C. Depois de Cristo o
-    # resultado é o mesmo. Precisa dos campos do século no índice
-    # (patrimonio360_indexer, atualizar_datas_v4.py).
-    CHAT_CATALOGUE_ANALYTICS_CENTURY_FIELD: bool = False
     # Tesouros Nacionais (o nationalTreasure dos mapas dos POIs em poi_tours/,
     # relidos quando mudam). O campo national_treasure dos cartões vai sempre;
     # esta flag liga os pedidos («tesouros nacionais de pintura» filtra pela

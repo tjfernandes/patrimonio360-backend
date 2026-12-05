@@ -3148,7 +3148,7 @@ class OpenSearchGateway:
         centuries: bool,
         top_creators: int,
     ) -> dict[str, Any]:
-        """Analítica do acervo (CHAT_CATALOGUE_ANALYTICS): fichas ordenadas pela
+        """Analítica do acervo: fichas ordenadas pela
         data, contagens com e sem data, peças por século e autores com mais obras.
         `order` asc/desc ordena por data e exige data na ficha."""
         client = self._ensure_client()
@@ -3160,17 +3160,15 @@ class OpenSearchGateway:
         if subject_text:
             # sem search_text: traz o nome do museu («azulejo» apanharia o MNAz inteiro)
             subject_fields = ["title^3", "category.text^2", "super_category.text", "technique.text", "support_or_material.text", "description"]
-            if bool(getattr(self.settings, "CHAT_CATALOGUE_ANALYTICS_STRICT_SUBJECT", False)):
-                # todas as palavras, cada uma em qualquer campo, autor incluído
-                # (os campos partilham o analisador, que é o que cross_fields exige)
-                subject_match: dict[str, Any] = {
-                    "query": subject_text,
-                    "fields": subject_fields + ["creators.text^3"],
-                    "type": "cross_fields",
-                    "operator": "and",
-                }
-            else:
-                subject_match = {"query": subject_text, "fields": subject_fields, "type": "best_fields", "minimum_should_match": "75%"}
+            # Todas as palavras, cada uma em qualquer campo, autor incluído (os campos partilham o
+            # analisador, que é o que cross_fields exige). Com 75% das palavras em qualquer campo e sem o
+            # autor, «a mais antiga de Gregório Lopes» apanhava as peças de São Gregório.
+            subject_match: dict[str, Any] = {
+                "query": subject_text,
+                "fields": subject_fields + ["creators.text^3"],
+                "type": "cross_fields",
+                "operator": "and",
+            }
             must.append({"multi_match": subject_match})
         dated_filters = base_filters + [{"exists": {"field": "start_year"}}]
         body: dict[str, Any] = {
@@ -3186,13 +3184,11 @@ class OpenSearchGateway:
                 else [{"end_year": "desc"}, {"start_year": "desc"}, {"_score": "desc"}]
             )
         aggs: dict[str, Any] = {}
-        centuries_by_field = centuries and bool(getattr(self.settings, "CHAT_CATALOGUE_ANALYTICS_CENTURY_FIELD", False))
-        if centuries_by_field:
-            # o século de início já está na ficha (negativo antes de Cristo)
+        if centuries:
+            # O século de início já está na ficha (start_century, negativo antes de Cristo). Um histograma
+            # de start_year cortava os séculos em …, -199, -99, 1, 101, …: certo depois de Cristo, errado
+            # antes (punha o ano -500 no século VI a.C.).
             aggs["seculos"] = {"terms": {"field": "start_century", "size": 200}}
-        elif centuries:
-            # séculos como intervalos de 100 anos a começar em 1 (1701–1800)
-            aggs["seculos"] = {"histogram": {"field": "start_year", "interval": 100, "offset": 1, "min_doc_count": 1}}
         if top_creators:
             # pelo id (o campo creators tem normalizador e perdia maiúsculas e
             # acentos); o nome original vem de uma ficha de cada autor
@@ -3240,9 +3236,7 @@ class OpenSearchGateway:
             "total_all": total_all,
             "total_dated": total_dated,
             "total_attributed": total_attributed,
-            "centuries": seculos,
-            # com a flag, as chaves de «centuries» são séculos; sem ela, o primeiro ano de cada um
-            "centuries_by_field": centuries_by_field,
+            "centuries": seculos,   # (século, quantas peças)
             "creators": autores,
             "query_body": body,
         }
@@ -3350,7 +3344,7 @@ class OpenSearchGateway:
         size: int,
         labels: bool,
     ) -> dict[str, Any]:
-        """Listagens do acervo (CHAT_CATALOGUE_LISTINGS): os valores de um campo em
+        """Listagens do acervo: os valores de um campo em
         todas as fichas do museu, com contagem. As chaves da agregação vêm
         normalizadas («ceramica»); o nome como o catálogo o escreve sai de uma
         ficha de cada valor. Valores que só diferem na pontuação final («Tela.» e

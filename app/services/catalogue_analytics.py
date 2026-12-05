@@ -1,4 +1,4 @@
-"""Perguntas analíticas sobre o acervo, reconhecidas por regras (CHAT_CATALOGUE_ANALYTICS).
+"""Perguntas analíticas sobre o acervo, reconhecidas por regras.
 
 «Qual é a peça mais antiga?», «quantos vestidos há nesta visita?», «de que
 século é a maioria das peças?», «que autor tem mais obras?». O LLM não sabe
@@ -71,7 +71,7 @@ class AnalyticsQuery:
 
 @dataclass(frozen=True)
 class ListingFacet:
-    """O que uma listagem do acervo (CHAT_CATALOGUE_LISTINGS) agrega."""
+    """O que uma listagem do acervo agrega."""
 
     key: str            # nome da mensagem em chat_i18n: message.listing_<key>
     field: str | None   # campo do índice; None quando a resposta não é uma agregação desse campo
