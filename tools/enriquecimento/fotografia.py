@@ -1,9 +1,9 @@
 """O que se vê na fotografia de cada peça: se tem pessoas, animais, letras ou inscrições.
 
-    python -m tools.enriquecimento.fotografia --museu mnaa --servidor http://127.0.0.1:8005/v1   # pergunta o que falta e guarda
-    python -m tools.enriquecimento.fotografia --museu mnaa --servidor … --limite 20
+    python -m tools.enriquecimento.fotografia --museu mnaa            # pergunta ao modelo de visão o que falta e guarda
+    python -m tools.enriquecimento.fotografia --museu mnaa --limite 20
 
-O modelo de visão servido em --servidor (API compatível com a da OpenAI) vê até duas fotografias da peça, com o
+O modelo de visão (POINT_VERIFY_BASE_URL, o mesmo servidor do «apontar»; ou --servidor) vê até duas fotografias da peça, com o
 título e a categoria, e responde preso a um esquema JSON. As respostas ficam em `.cache/<museu>-fotografia.jsonl`
 (retoma sozinho). Só três respostas vão para o índice, as que a validação de 2026-11-24 confirmou: nas 200 peças
 conferidas pelo Tiago, «tem pessoas», «tem animais» e «tem letras ou inscrição» estavam certas em 599 de 600.
@@ -94,10 +94,10 @@ def main() -> None:
     p.add_argument("--museu", required=True)
     p.add_argument("--limite", type=int, default=0)
     p.add_argument("--concorrencia", type=int, default=3, help="pedidos em paralelo; o mesmo modelo serve produção")
-    p.add_argument("--servidor", required=True, help="o servidor do modelo de visão (API compatível com a da OpenAI), por exemplo http://127.0.0.1:8005/v1")
+    p.add_argument("--servidor", default="", help="o servidor do modelo de visão (API compatível com a da OpenAI); por omissão POINT_VERIFY_BASE_URL")
     args = p.parse_args()
     s = get_settings()
-    url = args.servidor.rstrip("/")
+    url = (args.servidor or s.POINT_VERIFY_BASE_URL).rstrip("/")
     modelo = httpx.get(url + "/models", timeout=10).json()["data"][0]["id"]
     raiz = Path(s.IMAGE_ASSET_ROOT or "Images")
     raiz = raiz if raiz.is_absolute() else Path(__file__).resolve().parents[2] / raiz

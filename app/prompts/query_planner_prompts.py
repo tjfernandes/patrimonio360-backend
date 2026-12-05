@@ -284,29 +284,30 @@ def build_visual_request_prompt(*, message: str) -> str:
     redação e os casos não serviram para a afinar. Qualquer alteração repete a
     medição.
 
-    Com a AMÁLIA (2026-12-05): com a redação anterior, toda na mensagem do
-    utilizador, respondia A a quase tudo (16 de 45 pedidos não visuais certos).
-    Com a pergunta na mensagem de sistema e «o que pede» antes da letra nunca
-    liga o ramo visual a mais (45 de 45, e nenhum dos 28 pedidos reais que o
-    Qwen dava por não visuais), mas só reconhece 20 dos 40 pedidos pelo aspeto.
-    Experimentou-se «sim ou não» (39 de 40 e 40 de 45 nos casos, que serviram
-    para a afinar): em produção ligava o ramo visual em 15 de 43 pedidos reais
-    em que o Qwen não ligava («Tens tapeçarias?», «Quem pintou as Tentações de
-    Santo Antão?»), cada um com mais 2,5 s da escolha pelo aspeto e outros
-    resultados. Ficou a forma que não erra por excesso: um pedido pelo aspeto
-    que ela não reconhece segue para a pesquisa de texto.
+    Com a AMÁLIA (2026-12-05) a pergunta é «sim ou não», com o critério do
+    pedido dito antes («sim» é a letra A de antes). Com as três letras na
+    mensagem do utilizador respondia A a quase tudo (16 de 45 pedidos não
+    visuais certos); com elas na mensagem de sistema nunca ligava o ramo visual
+    a mais (45 de 45), mas só reconhecia 20 dos 40 pedidos pelo aspeto, e
+    «Há pinturas com barcos?» ia para a pesquisa de texto e trazia desenhos.
+    Em «sim ou não»: 39 de 40 e 40 de 45 nos casos (que serviram para a
+    afinar). Nos pedidos reais liga o ramo visual em 15 de 43 em que o Qwen
+    não ligava («Tens tapeçarias?», «Quem pintou as Tentações de Santo
+    Antão?»), cada um com mais 2,5 s da escolha pelo aspeto. Entre perder
+    metade dos pedidos pelo aspeto e ligar o ramo visual a mais nos pedidos
+    simples, ficou o segundo (decisão de 2026-12-05).
     """
     return _question(
         message=message,
         question=(
-            "Como é que a mensagem diz que peças o visitante quer ver?\n"
-            "A) pelo aspeto: descreve o que se vê na peça — a cor, a forma, o brilho, o material de que é feita, "
-            "ou o que nela aparece (animais, flores, pessoas, objetos, uma cena, uma paisagem)\n"
-            "B) sem descrever o aspeto: pelo nome da peça, pelo autor, pela época, pelo sítio de onde vem ou só pelo tipo de peça "
-            "(como «pinturas», «esculturas», «Painéis de São Vicente», «Bosch», «século XVI», «arte japonesa»)\n"
-            "C) a mensagem não pede peças: pergunta um facto, pede um percurso, uma sala ou uma lista, ou é conversa"
+            "A mensagem descreve o ASPETO das peças que o visitante quer ver, isto é, o que se vê nelas: a cor, a forma, o brilho, "
+            "o material de que são feitas, ou o que nelas aparece (animais, flores, pessoas, objetos, uma cena, uma paisagem)?\n"
+            "Responde «não» se pede peças só pelo nome, pelo autor, pela época, pela origem ou pelo tipo "
+            "(como «pinturas», «Bosch», «século XVI», «arte japonesa»), e também se não pede peças "
+            "(pergunta um facto, pede um percurso, uma sala, uma lista, ou é conversa)."
         ),
-        key="resposta", answers='"A", "B" ou "C"', in_system=True,
+        key="resposta", answers='"sim" ou "não"', in_system=True,
+        says='"o_que_pede": "em poucas palavras, por que critério o visitante pede as peças"',
     )
 
 

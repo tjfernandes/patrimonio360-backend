@@ -78,6 +78,8 @@ class Settings(BaseSettings):
     # final (LLM_*). Entre 2026-11-16 e 2026-12-05 foi feito por um segundo
     # modelo (CHAT_PREPROCESS_LLM_*); o estado com ele está no ramo
     # com-qwen-2026-12-05 e a passagem em docs/pre-processamento-na-amalia.md.
+    # O modelo de visão continua a servir o «apontar» (POINT_VERIFY_*) e as
+    # ferramentas offline: só saiu do chat.
     #
     # Antes de escrever a resposta, o pré-processamento escolhe os cartões que
     # correspondem ao pedido; o texto final só vê esses e deixa de levar o bloco
@@ -739,9 +741,10 @@ class Settings(BaseSettings):
     # POINT_VERIFY_MIN_SCORE ou hotspot neste panorama (medido 2026-10-28: as escolhas
     # erradas eram decoração do edifício abaixo de 0,6). Sem VLM a responder, o fluxo é o de sempre.
     POINT_VERIFY_ENABLED: bool = False
-    # o servidor (API compatível com a da OpenAI) e o nome de um modelo de visão; sem eles não há confirmação
-    POINT_VERIFY_BASE_URL: str = ""
-    POINT_VERIFY_MODEL: str = ""
+    # o modelo de visão do deploy/vlm/amalia_vlm.sh (Qwen3-VL-8B na :8005), que serve também o varrimento
+    # offline de objetos (tools/apontar) e as outras ferramentas offline; não é usado no chat
+    POINT_VERIFY_BASE_URL: str = "http://127.0.0.1:8005/v1"
+    POINT_VERIFY_MODEL: str = "Qwen/Qwen3-VL-8B-Instruct-FP8"
     POINT_VERIFY_API_KEY: str = ""
     POINT_VERIFY_TIMEOUT_SECONDS: float = 6.0
     POINT_VERIFY_TOP_K: int = 3

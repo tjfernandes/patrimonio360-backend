@@ -2,7 +2,11 @@
 
 Entre 2026-11-16 e 2026-12-05 as chamadas antes da resposta (ler o pedido, reconhecer listagens e autores, escolher os
 cartões, escrever o rascunho) iam a um segundo modelo, o Qwen3-VL-8B, e a AMÁLIA só escrevia o texto final. O
-requisito é usar só a AMÁLIA. O estado com o Qwen ficou no ramo `com-qwen-2026-12-05`.
+requisito é o chat usar só a AMÁLIA. O estado com o Qwen no chat ficou no ramo `com-qwen-2026-12-05`.
+
+O Qwen3-VL-8B continua a ser o modelo de visão: confirma a peça no «apontar» (`POINT_VERIFY_*`) e serve o
+varrimento offline de objetos (`tools/apontar`) e as outras ferramentas offline (`tools/percursos`,
+`tools/enriquecimento`, `scripts/retratos_dos_autores`). Só saiu do chat.
 
 Medido com a versão da AMÁLIA que está em produção, `carminho/AMALIA-9B-50-DPO`. A versão nova
 (`amalia-llm/AMALIA-S-9B-1226-DPO`, com ferramentas) ainda não estava acessível; quando estiver, repete-se a medição
@@ -12,15 +16,13 @@ com os mesmos scripts.
 
 - As definições `CHAT_PREPROCESS_LLM_*` e o serviço que as lia. `preprocess_llm_service` continua a existir no
   código, mas é o serviço da AMÁLIA.
-- `deploy/vlm/amalia_vlm.sh` e tudo o que o `amalia_online.sh` e o `amalia_offline.sh` faziam com o modelo de visão
-  (arrancar, vigiar, parar, `--sem-vlm`, `--manter-vlm`).
-- O modelo por omissão da confirmação do «apontar» (`POINT_VERIFY_*`). O código da confirmação ficou, sem modelo:
-  serve para qualquer modelo de visão com API compatível com a da OpenAI. Com `POINT_VERIFY_ENABLED=false` o apontar
-  decide só pela semelhança, como antes de 2026-10-28.
-- Nas ferramentas offline de `tools/enriquecimento`, o servidor do modelo passa a ser dito com `--servidor`.
 
 Não mudam os embeddings (Qwen3-Embedding-8B e Qwen3-VL-Embedding-8B), os índices, nem os dados já feitos com o
 modelo de visão (legendas, temas, «o que se vê na fotografia»).
+
+O modelo de visão foi tirado por engano no PR #73 (o `deploy/vlm/amalia_vlm.sh`, o que o `amalia_online.sh` e o
+`amalia_offline.sh` faziam com ele, e o modelo por omissão do «apontar») e a confirmação do apontar esteve
+desligada em produção umas horas, a 2026-12-05. Voltou tudo como estava.
 
 ## Como se pergunta à AMÁLIA
 
@@ -34,7 +36,7 @@ Amália, e és um modelo avançado de linguagem útil…»; o guia de RAG faz um
 2. **Um lembrete no fim da mensagem do utilizador** («Devolve o JSON da leitura desta mensagem (não lhe respondas).»).
 3. **Nas perguntas de escolha, dizer primeiro o que a mensagem pede.** Com três ou mais opções a AMÁLIA escolhia a
    primeira em quase tudo. Com um campo `"o_que_pede"` antes da letra, lê a mensagem.
-4. **Sim ou não, quando dá.** A salvaguarda das listagens passou de letras a «sim ou não».
+4. **Sim ou não, quando dá.** A intenção visual e a salvaguarda das listagens passaram de letras a «sim ou não».
 5. **No exemplo do JSON os valores ficam «...».** Com uma descrição lá dentro (`"lingua": "pt|en|es|outra"`), a
    AMÁLIA devolvia a descrição.
 6. **Pedir menos do que se quer.** Com «no máximo 25 palavras» escrevia 25 de mediana e passava em 53 de 130; com
@@ -67,8 +69,8 @@ em cada grupo:
 | Nome que não é de artista | 18 | 18 | 16 | 18 |
 | Só peças do autor | 74 | 73 | 74 | 74 |
 | Não quer só as do autor | 5 | 5 | 2 | 5 |
-| Intenção visual: pedidos pelo aspeto | 40 | 38 | 40 | 20 |
-| Intenção visual: pedidos que não são pelo aspeto | 45 | 45 | 16 | 45 |
+| Intenção visual: pedidos pelo aspeto | 40 | 38 | 40 | 39 |
+| Intenção visual: pedidos que não são pelo aspeto | 45 | 45 | 16 | 40 |
 | Autor da peça em foco (oito listas) | 120 | 115 | 45 | 100 |
 | Peça implícita (prompt igual) | 77 | 74 | 74 | 74 |
 
@@ -80,7 +82,7 @@ quantos a AMÁLIA diz o mesmo que o Qwen disse:
 | Leitura do pedido (seguimento e língua) | 113 | 4 | 103 |
 | Listagens (as duas perguntas) | 64 | 59 | 59 |
 | Reescrita da pesquisa | 62 | 56 | 57 |
-| Intenção visual | 43 | 20 | 28 |
+| Intenção visual | 43 | 20 | 25 |
 | Escolha dos cartões (a mesma escolha) | 60 | 5 | 20 |
 
 A resposta do Qwen é a referência, não a verdade.
@@ -96,13 +98,12 @@ A resposta do Qwen é a referência, não a verdade.
   AMÁLIA deixa 190 desses à vista e tira 45 que o Qwen mostrava). Às vezes lê mal o pedido: «Mostra-me cadeiras.»
   como peça concreta, «painéis de são vicente» como várias. Por isso, quando ela diz «várias» e o pedido é o título
   de cartões («Tentações de Santo Antão»), ficam esses cartões e não todos (`_cards_titled_as_the_request`).
-- **Intenção visual.** Reconhece metade dos pedidos pelo aspeto (20 de 40; o Qwen, 38) e nunca liga o ramo visual a
-  mais (45 de 45, e nenhum dos 28 pedidos reais que o Qwen dava por não visuais). Um pedido pelo aspeto que ela não
-  reconhece («pinturas com barcos») segue para a pesquisa de texto, sem as legendas das fotografias. A forma «sim
-  ou não» reconhecia 39 de 40, mas esteve em produção meia hora e ligava o ramo visual em pedidos simples («Tens
-  tapeçarias?», «Quem pintou as Tentações de Santo Antão?»): em 15 de 43 pedidos reais, cada um com mais 2,5 s da
-  escolha pelo aspeto e com outros resultados. Entre errar por excesso nos pedidos simples e por defeito nos pedidos
-  pelo aspeto, ficou o segundo.
+- **Intenção visual.** Em «sim ou não» reconhece 39 dos 40 pedidos pelo aspeto, mas liga o ramo visual a mais: em 5
+  dos 45 casos não visuais e em 15 dos 43 pedidos reais em que o Qwen não ligava («Tens tapeçarias?», «Quem pintou
+  as Tentações de Santo Antão?»). Cada um desses leva mais 2,5 s da escolha pelo aspeto e pode trazer peças pela
+  legenda. A forma com as três letras na mensagem de sistema nunca o ligava a mais (45 de 45), mas só reconhecia 20
+  dos 40 pedidos pelo aspeto: esteve em produção umas horas, e «Há pinturas com barcos?» trazia sobretudo desenhos.
+  Entre as duas, ficou «sim ou não» (decisão de 2026-12-05).
 - **Salvaguarda das listagens.** Deixa passar 53 das 70 listagens (o Qwen, 64). Uma listagem que não passa segue
   para a pesquisa de sempre.
 - **Escolha pelo aspeto.** Em 20 pedidos aceita 182 peças onde o Qwen aceitava 152 (entram 71, saem 41). Não há
@@ -129,7 +130,7 @@ O tempo de uma resposta inteira só se mede em produção, depois da troca.
 ## Em produção (2026-12-05, 17:28)
 
 As 50 perguntas de `docs/perguntas-teste-campos-enriquecidos.md` e as dez do teste das frases nos cartões, no
-backend só com a AMÁLIA:
+backend com o chat só na AMÁLIA:
 
 - As 30 contagens e as 2 listagens respondem o mesmo, em 0,6 s.
 - As pesquisas respondem em 3,5 a 6,7 s. Com o Qwen e as frases nos cartões eram 1,6 a 5,3 s.
@@ -169,5 +170,6 @@ Os pedidos extraídos têm mensagens de visitantes: ficam fora do repositório.
 
 ## Para pôr em produção
 
-No `.env`: tirar as linhas `CHAT_PREPROCESS_LLM_*` e pôr `POINT_VERIFY_ENABLED=false`. Parar o vLLM da porta 8005 e
-reiniciar o backend. Para voltar atrás: o ramo `com-qwen-2026-12-05` e a cópia do `.env` desse dia.
+No `.env`: tirar as linhas `CHAT_PREPROCESS_LLM_*` e reiniciar o backend. `POINT_VERIFY_ENABLED` fica como estava
+(ligada), e o vLLM da porta 8005 continua a correr. Para voltar atrás: o ramo `com-qwen-2026-12-05` e a cópia do
+`.env` desse dia.
