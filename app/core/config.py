@@ -21,7 +21,6 @@ class Settings(BaseSettings):
     APP_ENV: str = "development"
     # Post-submission deployment candidates are opt-in; the current stack stays intact.
     RETRIEVAL_PROFILE_PATH: str = ""
-    CHAT_ENABLE_EFFICIENCY_GUARDS: bool = False
     CHAT_BOUNDED_GPU_EXECUTION: bool = False
     CHAT_SERIALIZE_CONVERSATIONS: bool = False
     QUERY_LOG_COMPACT_VECTORS: bool = False
@@ -846,16 +845,10 @@ class Settings(BaseSettings):
     VL_RERANKER_MAX_IMAGE_SIDE: int = 1024
 
     # Declared for .env parity (currently without consumers in app code).
-    CHAT_ENABLE_STRUCTURED_QUERY_PLANNING: bool = False
     CHAT_ANALYTICS_PLANNER_MIN_CONFIDENCE: float = 0.55
     CHAT_ANALYTICS_LIST_TOP_K: int = 8
-    LOG_JSON: bool = False
-    LOG_JSON_PRETTY: bool = False
     LOG_JSON_INDENT: int = 2
     LOG_LEVEL: str = "INFO"
-    LOG_CHAT_MESSAGES: bool = False
-    LOG_CHAT_STATE_HISTORY: bool = False
-    DEBUG_EMBEDDINGS: bool = False
 
     @property
     def cors_allow_origins_list(self) -> list[str]:
