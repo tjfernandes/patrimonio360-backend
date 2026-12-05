@@ -1,4 +1,4 @@
-"""Ficha do autor (CHAT_AUTHOR_CARD): a resposta leva `author` quando a mensagem diz
+"""Ficha do autor: a resposta leva `author` quando a mensagem diz
 o nome de um autor das peças mostradas.
 
 O modelo de pré-processamento aqui é um guião; a redação do prompt mede-se com o
@@ -97,9 +97,9 @@ def _card(artifact_id: str, *creator_ids: str) -> ArtifactResult:
 
 
 class TestAuthorCard(_Base):
-    def _service_with(self, preprocess: _Preprocess, cards: list[ArtifactResult], *, flag: bool = True, gateway=None,
+    def _service_with(self, preprocess: _Preprocess, cards: list[ArtifactResult], *, gateway=None,
                       response_format: str = "text"):
-        service = self._service(self._settings(CHAT_AUTHOR_CARD=flag))
+        service = self._service(self._settings())
         service._preprocess_llm_service = preprocess
         service.opensearch_gateway = gateway or _AuthorGateway()
         answered = ChatMessageResponse(reply="texto da resposta", artifact_results=cards,
@@ -114,15 +114,6 @@ class TestAuthorCard(_Base):
     def _ask(self, service, message: str):
         return asyncio.run(service.handle_message(self._request(message, museum_slug="mnaa", museum_id="mnaa",
                                                                 museum_name="Museu Nacional de Arte Antiga")))
-
-    def test_off_by_default_nothing_is_asked(self) -> None:
-        self.assertFalse(Settings(_env_file=None).CHAT_AUTHOR_CARD)
-        preprocess = _Preprocess("A")
-        service = self._service_with(preprocess, [_card("p1", "a:lopes")], flag=False)
-        response = self._ask(service, "Mostra-me obras de Gregório Lopes.")
-        self.assertIsNone(response.author)
-        self.assertEqual(preprocess.prompts, [])
-        self.assertEqual(service.opensearch_gateway.creator_calls, [])
 
     def test_the_author_named_in_the_message_gets_a_card(self) -> None:
         preprocess = _Preprocess("A")
@@ -225,7 +216,7 @@ class TestAuthorInTourCount(_WithObjects):
 
     def _answer(self, cards: list[ArtifactResult], *, inventories: list[str] | None, objects: bool = True,
                 targets: list[TourNavigationTarget] | None = None):
-        settings = self._settings(CHAT_AUTHOR_CARD=True, TOUR_OBJECT_TARGETS_ENABLED=objects)
+        settings = self._settings(TOUR_OBJECT_TARGETS_ENABLED=objects)
         service = self._service(settings)
         service._panorama_object_store = self.store
         service._preprocess_llm_service = _Preprocess("A")
@@ -310,13 +301,13 @@ PORTRAITS = {
 
 
 class TestAuthorPortraits(_Base):
-    """CHAT_AUTHOR_PORTRAITS: o retrato vem do ficheiro dos retratos, por id do autor."""
+    """O retrato vem do ficheiro dos retratos, por id do autor."""
 
-    def _ask(self, message: str, card: ArtifactResult, *, flag: bool = True, portraits=PORTRAITS, write: bool = True):
+    def _ask(self, message: str, card: ArtifactResult, *, portraits=PORTRAITS, write: bool = True):
         path = Path(self._tmp.name) / "author_portraits.json"
         if write:
             path.write_text(portraits if isinstance(portraits, str) else json.dumps({"portraits": portraits}), encoding="utf-8")
-        service = self._service(self._settings(CHAT_AUTHOR_CARD=True, CHAT_AUTHOR_PORTRAITS=flag, AUTHOR_PORTRAITS_PATH=str(path)))
+        service = self._service(self._settings(AUTHOR_PORTRAITS_PATH=str(path)))
         service._preprocess_llm_service = _Preprocess("A")
         service.opensearch_gateway = _AuthorGateway()
         answered = ChatMessageResponse(reply="texto", artifact_results=[card])
@@ -328,11 +319,6 @@ class TestAuthorPortraits(_Base):
         author = asyncio.run(service.handle_message(self._request(message, museum_slug="mnaa", museum_id="mnaa"))).author
         self.assertIsNotNone(author)
         return author
-
-    def test_off_by_default(self) -> None:
-        self.assertFalse(Settings(_env_file=None).CHAT_AUTHOR_PORTRAITS)
-        author = self._ask("Mostra-me obras de Gregório Lopes.", _card("p1", "a:lopes"), flag=False)
-        self.assertEqual((author.image_url, author.image_credit, author.image_license, author.image_source_url), (None, None, None, None))
 
     def test_the_portrait_comes_with_its_credits(self) -> None:
         author = self._ask("Mostra-me obras de Gregório Lopes.", _card("p1", "a:lopes"))

@@ -2093,7 +2093,7 @@ class ChatService:
         collapse = self._collapse_enabled()
         fetch_from = 0 if collapse else from_offset
         fetch_size = self._collapse_fetch_size(from_offset + page_size) if collapse else page_size
-        # CHAT_AUTHOR_ONLY_RESULTS: a primeira página foi escolhida com a resposta
+        # Só peças do autor: a primeira página foi escolhida com a resposta
         # (não é a primeira fatia da pesquisa), por isso pede-se desde o início.
         author_shown = [str(value) for value in (request.get("author_only_shown_ids") or []) if str(value)]
         if author_shown:
@@ -3173,19 +3173,16 @@ class ChatService:
         *,
         status_cb: StatusCallback | None = None,
     ) -> ChatMessageResponse:
-        """Responde à mensagem e, com CHAT_AUTHOR_CARD, junta a ficha do autor de
-        quem ela fala. A ficha é um extra: se falhar ou demorar, a resposta sai
-        como estava."""
-        if bool(getattr(self.settings, "CHAT_FOCUSED_ARTIFACT_AUTHOR", False)):
-            try:
-                payload = await asyncio.wait_for(self._focused_author_request(payload), timeout=5.0)
-            except Exception as exc:  # noqa: BLE001 — sem resposta, o pedido segue como veio
-                log_event(logger, logging.WARNING, "chat.focused_author.error", error=exc)
+        """Responde à mensagem e junta a ficha do autor de quem ela fala. A ficha é
+        um extra: se falhar ou demorar, a resposta sai como estava."""
+        try:
+            # autor da peça em foco: «Que mais obras existem deste autor?» passa a dizer o nome
+            payload = await asyncio.wait_for(self._focused_author_request(payload), timeout=5.0)
+        except Exception as exc:  # noqa: BLE001 — sem resposta, o pedido segue como veio
+            log_event(logger, logging.WARNING, "chat.focused_author.error", error=exc)
         response = await self._handle_message_routed(payload, status_cb=status_cb)
-        if not bool(getattr(self.settings, "CHAT_AUTHOR_CARD", False)):
-            return response
         if self._author_was_decided_before_answer(response.query_id):
-            # CHAT_AUTHOR_BEFORE_ANSWER: a ficha e os cartões do autor já vêm na resposta
+            # a ficha e os cartões do autor já vêm na resposta (decididos antes de ela ser escrita)
             return response
         details: dict[str, Any] = {}
         try:
@@ -3198,8 +3195,6 @@ class ChatService:
         if author is None:
             return response
         response = response.model_copy(update={"author": author})
-        if not bool(getattr(self.settings, "CHAT_AUTHOR_ONLY_RESULTS", False)):
-            return response
         try:
             return await asyncio.wait_for(
                 self._author_only_results(
@@ -3211,7 +3206,7 @@ class ChatService:
             log_event(logger, logging.WARNING, "chat.author_only.error", error=exc)
             return response
 
-    # ----- Autor da peça em foco (CHAT_FOCUSED_ARTIFACT_AUTHOR) ----- #
+    # ----- Autor da peça em foco ----- #
 
     @staticmethod
     def _author_name_for_request(name: str) -> str:
@@ -3304,7 +3299,7 @@ class ChatService:
         new_metadata["focused_author_request"] = {"artifact_id": piece["artifact_id"], "author": author, "message": message}
         return payload.model_copy(update={"message": request, "metadata": new_metadata})
 
-    # ----- Ficha do autor (CHAT_AUTHOR_CARD) ----- #
+    # ----- Ficha do autor ----- #
 
     async def _author_directory(self, *, museum_slug: str, museum_id: str | None) -> AuthorDirectory:
         """Os autores do museu, pelas fichas das peças. Guardado uma hora."""
@@ -3354,7 +3349,7 @@ class ChatService:
         shown_ids = {author_id for card in response.artifact_results for author_id in (card.creator_ids or [])}
         shown = [group for group in directory.groups if shown_ids.intersection(group.ids)]
         candidates = author_candidates(message, directory, among=shown, limit=1)
-        if not candidates and bool(getattr(self.settings, "CHAT_AUTHOR_CARD_FOLLOW_UP", False)):
+        if not candidates:
             # «Que mais obras existem deste autor?»: o nome não está na mensagem,
             # está no pedido que a leitura do seguimento resolveu («obras do
             # Machado de Castro»). Só quando a mensagem não diz nome nenhum.
@@ -3391,7 +3386,7 @@ class ChatService:
         if answer != "A":
             return None
         if details is not None:
-            details["words"] = words  # as palavras do visitante, para CHAT_AUTHOR_ONLY_RESULTS
+            details["words"] = words  # as palavras do visitante, para «só peças do autor»
             details["message"] = message  # a mensagem, ou o pedido resolvido de um seguimento
         try:
             docs = await self.opensearch_gateway.fetch_authors_by_ids(author_ids=list(group.ids))
@@ -3423,7 +3418,7 @@ class ChatService:
             in_tour_count=in_tour_count,
         )
 
-    # ----- Só peças do autor (CHAT_AUTHOR_ONLY_RESULTS) ----- #
+    # ----- Só peças do autor ----- #
 
     @staticmethod
     def _card_artifact_ids(item: Any) -> set[str]:
@@ -3983,11 +3978,9 @@ class ChatService:
     def _author_counts_opening(
         self, *, author: ChatAuthorCard | None, total: int, shown: int, language: str | None, tour_presence: bool = True
     ) -> str | None:
-        """A frase de abertura com os números do catálogo (CHAT_AUTHOR_ANSWER_COUNTS),
-        ou None quando não se aplica: flag desligada, sem autor ou uma só peça.
+        """A frase de abertura com os números do catálogo, ou None quando não se
+        aplica: sem autor ou uma só peça.
         `tour_presence=False` (CHAT_TOUR_PRESENCE_ONLY_IF_ASKED): sem «N delas nesta visita»."""
-        if not bool(getattr(self.settings, "CHAT_AUTHOR_ANSWER_COUNTS", False)):
-            return None
         if author is None or total < 2 or shown < 1:
             return None
         english = normalize_language(language) == "en"
@@ -4044,7 +4037,7 @@ class ChatService:
         self, text: str, *, author: ChatAuthorCard | None, total: int, shown: int, language: str | None,
         tour_presence: bool = True,
     ) -> str:
-        """CHAT_AUTHOR_ANSWER_COUNTS: numa resposta só com peças de um autor, a
+        """Numa resposta só com peças de um autor, a
         abertura diz os números do catálogo e não os que a AMÁLIA escrever.
 
         A AMÁLIA abria com «Encontrei 2 peças de Domingos António de Sequeira»
@@ -4406,7 +4399,7 @@ class ChatService:
     def _author_opening_stream(
         self, factory: Callable[[], Callable[[str], Awaitable[None]]], opening: str
     ) -> tuple[Callable[[], Callable[[str], Awaitable[None]]], Callable[[], Awaitable[None]]]:
-        """CHAT_AUTHOR_BEFORE_ANSWER: o streaming escreve o que o texto final vai
+        """Autor decidido antes da resposta: o streaming escreve o que o texto final vai
         ter (_author_answer_with_counts). A abertura com os números sai ao
         primeiro token; o que a AMÁLIA escrever antes da lista fica retido e
         não chega ao visitante; da lista em diante passa tudo. Devolve a
@@ -4461,12 +4454,12 @@ class ChatService:
         state: ChatSessionState | None,
         tour_presence: bool = True,
     ) -> str:
-        """CHAT_AUTHOR_ONLY_NEW_ANSWER: a resposta foi escrita para os cartões da
+        """A resposta foi escrita para os cartões da
         pesquisa geral, e os cartões passaram a ser só do autor (saíram os de
         outros, entraram mais dele). Escreve-se a resposta outra vez, com o
         mesmo prompt final, sobre os cartões que ficam. Qualquer falha deixa o
         texto que já estava."""
-        if not bool(getattr(self.settings, "CHAT_AUTHOR_ONLY_NEW_ANSWER", False)) or not cards:
+        if not cards:
             return response.reply
         if not bool(getattr(self.settings, "CHAT_COMPACT_ANSWER_CONTEXT", False)):
             return response.reply
@@ -4540,7 +4533,7 @@ class ChatService:
         texto da resposta não muda. Qualquer falha deixa a resposta como estava.
 
         `write_reply=False` é a chamada de antes da resposta
-        (CHAT_AUTHOR_BEFORE_ANSWER): só os cartões mudam, o texto escreve-se
+        (o autor decide-se antes da resposta): só os cartões mudam, o texto escreve-se
         depois, sobre eles. `outcome["applied"]` diz se os cartões ficaram só
         do autor."""
         author = response.author
@@ -4609,10 +4602,10 @@ class ChatService:
         fetched_all = len(fetched) >= max(int(page_result.total), 0)
         shown = set(shown_ids)
         rest = [doc for doc in self._collapse_identical_set_members(fetched) if not self._card_artifact_ids(doc) & shown]
-        # repõem-se os cartões que saíram; uma página que o modelo deixou mais curta fica como ele a escolheu,
-        # a não ser com CHAT_AUTHOR_ONLY_FILL_PAGE: aí enche-se com peças do autor (a escolha foi feita entre
-        # as candidatas da pesquisa geral, e num pedido pelas obras de um autor as outras peças dele também contam)
-        fill_to = page_size if bool(getattr(self.settings, "CHAT_AUTHOR_ONLY_FILL_PAGE", False)) else min(len(response.artifact_results), page_size)
+        # a página enche-se com peças do autor até ao tamanho dela, mesmo que o modelo a tenha deixado mais curta:
+        # a escolha foi feita entre as candidatas da pesquisa geral, e num pedido pelas obras de um autor as
+        # outras peças dele também contam
+        fill_to = page_size
         fill_docs = rest[: max(fill_to - len(kept), 0)]
         fill_cards: list[ArtifactResult] = []
         fill_images: list[ImageMatchResult] = []
@@ -4691,7 +4684,7 @@ class ChatService:
             "results_has_more": has_more,
         })
 
-    # ----- Autor decidido antes da resposta (CHAT_AUTHOR_BEFORE_ANSWER) ----- #
+    # ----- Autor decidido antes da resposta ----- #
 
     def _author_was_decided_before_answer(self, query_id: str | None) -> bool:
         """Se a pesquisa desta resposta já tratou da ficha e dos cartões do
@@ -4734,17 +4727,16 @@ class ChatService:
             return {"author": None, "applied": False, "response": provisional}
         response = provisional.model_copy(update={"author": author})
         outcome: dict[str, Any] = {}
-        if bool(getattr(self.settings, "CHAT_AUTHOR_ONLY_RESULTS", False)):
-            try:
-                response = await asyncio.wait_for(
-                    self._author_only_results(
-                        payload, response, words=str(details.get("words") or ""), message=details.get("message"),
-                        write_reply=False, outcome=outcome,
-                    ),
-                    timeout=8.0,
-                )
-            except Exception as exc:  # noqa: BLE001
-                log_event(logger, logging.WARNING, "chat.author_only.error", error=exc)
+        try:
+            response = await asyncio.wait_for(
+                self._author_only_results(
+                    payload, response, words=str(details.get("words") or ""), message=details.get("message"),
+                    write_reply=False, outcome=outcome,
+                ),
+                timeout=8.0,
+            )
+        except Exception as exc:  # noqa: BLE001
+            log_event(logger, logging.WARNING, "chat.author_only.error", error=exc)
         log_event(
             logger, logging.INFO, "chat.author_before_answer",
             conversation_id=provisional.conversation_id, query_id=provisional.query_id, author=author.name,
@@ -4753,10 +4745,8 @@ class ChatService:
         return {"author": author, "applied": bool(outcome.get("applied")), "response": response}
 
     def _author_portrait(self, group: AuthorGroup) -> dict[str, str | None] | None:
-        """O retrato do autor (CHAT_AUTHOR_PORTRAITS), do ficheiro dos retratos; None
-        com a flag desligada, sem ficheiro ou sem retrato para este autor."""
-        if not bool(getattr(self.settings, "CHAT_AUTHOR_PORTRAITS", False)):
-            return None
+        """O retrato do autor, do ficheiro dos retratos (AUTHOR_PORTRAITS_PATH); None
+        sem ficheiro ou sem retrato para este autor."""
         store = getattr(self, "_author_portrait_store", None)
         if store is None:
             store = self._author_portrait_store = AuthorPortraitStore(self.settings.author_portraits_path_resolved)
@@ -6465,16 +6455,14 @@ class ChatService:
                 and not (preselection is not None and preselection.get("rule") == "preselect")
             )
 
-        # CHAT_AUTHOR_BEFORE_ANSWER: a ficha do autor e «só peças do autor»
+        # A ficha do autor e «só peças do autor»
         # decidem-se aqui, com os cartões já escolhidos e antes de a resposta ser
         # escrita, para o texto falar logo dos cartões que ficam. Quando é a
         # AMÁLIA a escolher os cartões ao escrever, eles só se conhecem depois:
         # fica o passo de handle_message.
         author_first: dict[str, Any] | None = None
         if (
-            bool(getattr(self.settings, "CHAT_AUTHOR_BEFORE_ANSWER", False))
-            and bool(getattr(self.settings, "CHAT_AUTHOR_CARD", False))
-            and requested_format.type == "text"
+            requested_format.type == "text"
             and results_page <= 1
             and paged_artifact_results
             and not preselected_none

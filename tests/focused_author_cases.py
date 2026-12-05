@@ -1,4 +1,4 @@
-"""Casos do autor da peça em foco (CHAT_FOCUSED_ARTIFACT_AUTHOR).
+"""Casos do autor da peça em foco.
 
 O visitante tem uma peça à frente no minichat e a mensagem não diz o nome do
 autor. OBRAS_DO_AUTOR devem receber «A» (o pedido passa a «obras de <autor>»);

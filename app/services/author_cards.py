@@ -1,4 +1,4 @@
-"""Ficha do autor no chat (CHAT_AUTHOR_CARD): funções puras.
+"""Ficha do autor no chat: funções puras.
 
 O visitante diz o nome de um autor («obras de Gregório Lopes», «quem foi
 Soares dos Reis?»). Daqui sai o autor das peças mostradas cujo nome tem

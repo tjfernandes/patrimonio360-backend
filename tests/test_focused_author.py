@@ -1,4 +1,4 @@
-"""Autor da peça em foco (CHAT_FOCUSED_ARTIFACT_AUTHOR): com uma peça à frente no
+"""Autor da peça em foco: com uma peça à frente no
 minichat, «Que mais obras existem deste autor?» passa a ser «obras de <autor>».
 
     python -m unittest tests.test_focused_author
@@ -9,7 +9,6 @@ import asyncio
 import unittest
 from types import SimpleNamespace
 
-from app.core.config import Settings
 from app.schemas.chat import ArtifactResult, ChatMessageResponse, ResponseFormatObject
 from app.services.author_cards import build_author_directory, other_author_words
 from app.services.chat_service import ChatService
@@ -44,8 +43,8 @@ class _Model:
 
 
 class TestFocusedAuthor(_Base):
-    def _service_with(self, model: _Model, *, flag: bool = True, gateway=None, author_card: bool = False):
-        service = self._service(self._settings(CHAT_FOCUSED_ARTIFACT_AUTHOR=flag, CHAT_AUTHOR_CARD=author_card))
+    def _service_with(self, model: _Model, *, gateway=None):
+        service = self._service(self._settings())
         service._preprocess_llm_service = model
         service.opensearch_gateway = gateway or _Gateway()
         service.seen = []
@@ -63,14 +62,6 @@ class TestFocusedAuthor(_Base):
         request = self._request(message, museum_slug="mnaa", museum_id="mnaa", museum_name="Museu Nacional de Arte Antiga",
                                 language=language, metadata=metadata)
         return asyncio.run(service.handle_message(request))
-
-    def test_off_by_default(self) -> None:
-        self.assertFalse(Settings(_env_file=None).CHAT_FOCUSED_ARTIFACT_AUTHOR)
-        model = _Model("A")
-        service = self._service_with(model, flag=False)
-        self._ask(service)
-        self.assertEqual(service.seen[0].message, FOLLOW_UP)
-        self.assertEqual((model.prompts, service.opensearch_gateway.piece_calls), ([], []))
 
     def test_the_request_becomes_the_works_of_the_focused_pieces_author(self) -> None:
         model = _Model("A")
@@ -113,7 +104,7 @@ class TestFocusedAuthor(_Base):
         self.assertEqual(service.seen[0].message, "works by Gregório Lopes")
 
     def test_the_author_card_follows_the_new_request(self) -> None:
-        service = self._service_with(_Model("A"), author_card=True)
+        service = self._service_with(_Model("A"))
         response = self._ask(service)
         self.assertEqual(response.author.name, "Gregório Lopes")
 

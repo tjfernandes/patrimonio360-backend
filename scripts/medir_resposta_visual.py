@@ -68,12 +68,18 @@ class _Escuta:
         return getattr(self.llm, nome)
 
 
+async def _sem_ficha_do_autor(*_args, **_kwargs):
+    """A medição é da resposta: sem a ficha do autor, os cartões e o texto ficam os da pesquisa."""
+    return None
+
+
 def servico(regra: bool, todos: bool | None = None) -> ChatService:
     extra = {} if todos is None else {"CHAT_ANSWER_ALL_CARDS": todos}
     settings = Settings(CHAT_VISUAL_ANSWER_RULE=regra, QUERY_LOG_ENABLED=False, BACKEND_LOG_ENABLED=False,
-                        CHAT_STREAM_FINAL_ANSWER=False, CHAT_AUTHOR_CARD=False, **extra)
+                        CHAT_STREAM_FINAL_ANSWER=False, **extra)
     s = object.__new__(ChatService)
     s.settings = settings
+    s._author_card_for_response = _sem_ficha_do_autor
     s.session_store = ChatSessionStore(settings)
     s.llm_service = _Escuta(get_llm_service())
     s.preprocess_llm_service = get_preprocess_llm_service()

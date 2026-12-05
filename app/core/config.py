@@ -121,54 +121,9 @@ class Settings(BaseSettings):
     # animais») fica limitado às peças desse tipo em que o modelo de visão viu isso na fotografia, e a fusão com as
     # legendas não entra (traria peças de outros tipos). Qualquer outro pedido fica como estava.
     CHAT_ENRICHED_SEARCH_FILTER: bool = False
-    # Ficha do autor: quando a mensagem diz o nome de um autor das peças
-    # mostradas («obras de Gregório Lopes», «quem foi Soares dos Reis?»), a
-    # resposta leva `author` com os dados do catálogo (atividade, datas,
-    # biografia, n.º de peças). O autor sai das fichas; o modelo de
-    # pré-processamento só diz se as palavras da mensagem são o nome de um
-    # artista (uma pergunta curta, medida em tests/author_card_cases.py). O
-    # texto e os cartões não mudam.
-    CHAT_AUTHOR_CARD: bool = False
-    # A ficha do autor também num seguimento que não diz o nome («Que mais obras
-    # existem deste autor?», depois de se falar de uma peça dele). O nome
-    # procura-se então no pedido que a leitura do seguimento resolveu («obras do
-    # Machado de Castro»), e só quando a mensagem não tem nome nenhum.
-    CHAT_AUTHOR_CARD_FOLLOW_UP: bool = False
-    # Autor da peça em foco: com uma peça à frente no minichat
-    # (`metadata.context_artifact`), «Que mais obras existem deste autor?» passa a
-    # ser «obras de <autor dessa peça>», mesmo que o nome nunca tenha aparecido na
-    # conversa. O autor lê-se da ficha da peça; o modelo de pré-processamento diz
-    # se a mensagem pede as outras obras dele (build_focused_author_prompt).
-    CHAT_FOCUSED_ARTIFACT_AUTHOR: bool = False
-    # Retrato do autor na ficha (image_url e créditos), lido de AUTHOR_PORTRAITS_PATH.
-    # Os retratos vêm da Wikidata/Wikimedia Commons (docs/retratos-dos-autores.md).
-    CHAT_AUTHOR_PORTRAITS: bool = False
+    # Ficha do autor: o retrato (image_url e créditos) lê-se deste ficheiro. Os
+    # retratos vêm da Wikidata/Wikimedia Commons (docs/retratos-dos-autores.md).
     AUTHOR_PORTRAITS_PATH: str | None = None
-    # Quando a resposta leva a ficha do autor e o visitante quer as obras desse
-    # autor (mais uma pergunta curta ao modelo de pré-processamento, medida em
-    # tests/author_card_cases.py), os cartões passam a ser só de peças dele, na
-    # primeira página e nas seguintes («ver mais resultados»). Precisa de
-    # CHAT_AUTHOR_CARD. O texto da resposta não muda.
-    CHAT_AUTHOR_ONLY_RESULTS: bool = False
-    # Com CHAT_AUTHOR_ONLY_RESULTS: quando os cartões mudam (saem os de outros
-    # autores, entram mais do autor), a resposta escreve-se outra vez sobre os
-    # cartões que ficam. Sem isto o texto falava de peças que já não estavam à
-    # vista, ou de menos peças do que os cartões. Custa mais uma geração da AMÁLIA.
-    CHAT_AUTHOR_ONLY_NEW_ANSWER: bool = False
-    # Com CHAT_AUTHOR_ONLY_RESULTS: a abertura da resposta diz os números do
-    # catálogo («O museu tem 109 peças de …, 9 delas nesta visita. Os cartões
-    # mostram as primeiras 8 (as restantes estão em «Ver mais resultados»):») em
-    # vez dos que a AMÁLIA escrever («Encontrei 2 peças» ao lado de 8 cartões).
-    # A lista das peças fica como ela a escreveu.
-    CHAT_AUTHOR_ANSWER_COUNTS: bool = False
-    # A ficha do autor e «só peças do autor» decidem-se antes de a resposta ser
-    # escrita, e não depois: a AMÁLIA escreve uma vez, já sobre os cartões do
-    # autor, e a abertura com os números do catálogo é o início do streaming.
-    # Sem isto o visitante via um texto a ser escrito e, ao chegarem os cartões,
-    # outro no lugar dele (e esperava ~3 s pela segunda escrita). Só na pesquisa
-    # de texto com os cartões já escolhidos antes da resposta; nos outros casos
-    # fica o passo de depois (docs/ficha-do-autor.md, 2026-11-20).
-    CHAT_AUTHOR_BEFORE_ANSWER: bool = False
     # O texto da resposta fala de todas as peças dos cartões mostrados, uma a uma,
     # em vez de destacar até três (docs/todos-os-cartoes.md).
     CHAT_ANSWER_ALL_CARDS: bool = False
@@ -193,11 +148,6 @@ class Settings(BaseSettings):
     # texto chega (streaming) e no texto final; o prompt não muda
     # (docs/lista-da-resposta.md, 2026-11-20).
     CHAT_ANSWER_BOLD_NAMES: bool = False
-    # Com os cartões só do autor (CHAT_AUTHOR_ONLY_RESULTS), a primeira página
-    # enche-se com peças dele até ao tamanho da página, mesmo quando a escolha
-    # dos cartões a deixou mais curta: «obras de Machado de Castro» mostrava 6
-    # das 7 peças e a 7.ª ficava sozinha em «Ver mais resultados» (2026-11-20).
-    CHAT_AUTHOR_ONLY_FILL_PAGE: bool = False
     # A resposta só fala de estar ou não na visita virtual quando o visitante o
     # pergunta («nesta visita», «na visita virtual»). Sem isso: os cartões do
     # prompt final não levam a linha «Na visita virtual», o que a AMÁLIA

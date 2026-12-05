@@ -3239,7 +3239,7 @@ class OpenSearchGateway:
         return "".join(ch for ch in normalized if not unicodedata.combining(ch))
 
     def _aggregate_creators_sync(self, *, museum_slug: str, museum_id: str | None) -> list[dict[str, Any]]:
-        """Ficha do autor (CHAT_AUTHOR_CARD): os autores do museu pelas fichas das
+        """Ficha do autor: os autores do museu pelas fichas das
         peças. Para cada um: o id, o nome como o catálogo o escreve e quantas
         peças tem. Do que tem mais peças para o que tem menos. Quantas estão
         na visita não sai daqui: o campo in_tour do índice está desatualizado

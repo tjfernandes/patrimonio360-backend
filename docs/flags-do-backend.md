@@ -41,6 +41,12 @@ desse caminho. A classificação foi feita flag a flag, mas sem correr o backend
   selecionada, o modelo diz de que peça do ecrã fala a mensagem (com as regras como rede); com peça selecionada, um
   pedido que não é sobre ela liberta-a; e «Ver na tour» apresenta a peça sem pesquisa.
 
+- **Ficha do autor** (9): `CHAT_AUTHOR_CARD`, `CHAT_AUTHOR_CARD_FOLLOW_UP`, `CHAT_FOCUSED_ARTIFACT_AUTHOR`,
+  `CHAT_AUTHOR_PORTRAITS`, `CHAT_AUTHOR_ONLY_RESULTS`, `CHAT_AUTHOR_ONLY_NEW_ANSWER`, `CHAT_AUTHOR_ANSWER_COUNTS`,
+  `CHAT_AUTHOR_BEFORE_ANSWER` e `CHAT_AUTHOR_ONLY_FILL_PAGE` passaram a comportamento fixo. O ficheiro dos retratos
+  continua em `AUTHOR_PORTRAITS_PATH`. Os testes conferiam cada flag isolada; passaram a conferir o conjunto, como
+  corre em produção (a página enche-se com peças do autor e o texto abre com os números do catálogo).
+
 As contagens e as listas abaixo são as de 2026-12-05, antes destas saídas.
 
 ## 1. Passar a comportamento fixo (53)

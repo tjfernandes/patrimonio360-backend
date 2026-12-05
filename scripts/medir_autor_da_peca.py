@@ -1,4 +1,4 @@
-"""Mede build_focused_author_prompt com o modelo de pré-processamento real (CHAT_FOCUSED_ARTIFACT_AUTHOR).
+"""Mede build_focused_author_prompt com o modelo de pré-processamento real.
 
   python scripts/medir_autor_da_peca.py [x3]
 Corre da raiz do repositório, com o .env do modelo de pré-processamento. Cada mensagem de

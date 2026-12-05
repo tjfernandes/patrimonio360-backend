@@ -511,7 +511,7 @@ class ChatSubjectArtifact(BaseModel):
 
 
 class ChatAuthorCard(BaseModel):
-    """Ficha do autor de quem a mensagem fala (CHAT_AUTHOR_CARD). Os dados são
+    """Ficha do autor de quem a mensagem fala. Os dados são
     os do catálogo; o que o catálogo não tem fica a None."""
 
     # ids do autor no índice de autores (mais de um quando o catálogo o tem em várias fichas)
@@ -529,7 +529,7 @@ class ChatAuthorCard(BaseModel):
     biography: str | None = None
     # página do autor no catálogo de origem
     url: str | None = None
-    # Retrato do autor (CHAT_AUTHOR_PORTRAITS): endereço absoluto https de uma imagem da
+    # Retrato do autor: endereço absoluto https de uma imagem da
     # Wikimedia Commons, ou None. O catálogo de origem não tem retratos. Com retrato vêm
     # também os créditos, que a licença de muitas imagens obriga a mostrar: autor da
     # imagem, licença («Public domain», «CC BY-SA 4.0») e a página da imagem no Commons.
@@ -574,7 +574,7 @@ class ChatMessageResponse(BaseModel):
     # Percurso temático planeado (CHAT_ROUTE_PLANNING): o widget mostra o cartão
     # do percurso em vez dos artifact_results. None = resposta normal.
     route: RoutePlan | None = None
-    # Ficha do autor (CHAT_AUTHOR_CARD): a mensagem diz o nome de um autor das
+    # Ficha do autor: a mensagem diz o nome de um autor das
     # peças em artifact_results. None = não há ficha a mostrar.
     author: ChatAuthorCard | None = None
 
