@@ -166,6 +166,16 @@ class TestVisualCardFacts(_Base):
         self.assertEqual((selection["asks_for"], selection["visual_picks_ignored"]), ("one", 2))
         self.assertNotIn("visual_picked", selection)
 
+    def test_a_request_that_names_the_chosen_piece_is_not_answered_as_a_question_about_looks(self) -> None:
+        # com a regra das perguntas pelo aspeto o modelo final não vê o pedido: aqui tem de o ver
+        reply = {"o_que_pede": "quem fez a Gratidão", "pede": "uma peça concreta", "cartoes": ["doc_3"]}
+        llm, pre = _FinalLLM("Foi Machado de Castro."), _TwoLLM(reply, {"doc_1": "não", "doc_2": "não"})
+        self._ask(self._search_service(llm, pre, answer_rule=True), "Quem fez a Gratidão?")
+        prompt = llm.prompts[0]
+        self.assertIn("Quem fez a Gratidão?", prompt)
+        self.assertNotIn("Não vês o que ele escreveu", prompt)
+        self.assertNotIn("Aspeto na fotografia", prompt)
+
     def test_a_request_by_look_read_as_one_piece_keeps_the_pieces_picked_by_look(self) -> None:
         # «estátuas brancas» lido como uma peça concreta: a escolhida não é nomeada pelo pedido, as do aspeto ficam
         reply = {"o_que_pede": "estátuas brancas", "pede": "uma peça concreta", "cartoes": ["doc_3"]}

@@ -6408,16 +6408,19 @@ class ChatService:
             if visual_facts:
                 preselection.update(visual_facts=len(visual_facts), visual_candidates=len(visual_extra_candidates))
             if (
-                visual_picks
+                visual_facts
                 and preselection.get("asks_for") == "one"
                 and chosen_artifact_results
                 and all(self._request_names_card(preselect_message, card) for card in chosen_artifact_results)
             ):
                 # O pedido é por uma peça que ele próprio nomeia («Tentações de Santo Antão»): o ramo visual
-                # ligou-se a mais, e as peças que a escolha pelo aspeto aceitou não são essa peça (em produção
-                # entravam sete, e o texto falava de Santo António).
-                preselection.update(visual_picks_ignored=len(visual_picks))
+                # ligou-se a mais. As peças que a escolha pelo aspeto aceitou não são essa peça (em produção
+                # entravam sete, e o texto falava de Santo António), e a resposta não é a de uma pergunta pelo
+                # aspeto: sem isto o modelo final não via o pedido e «Quem pintou as Tentações de Santo
+                # Antão?» ficava sem resposta («Encontrei as seguintes peças…»).
+                preselection.update(visual_picks_ignored=len(visual_picks), named_piece=True)
                 visual_picks = []
+                visual_facts = {}
             if visual_picks and preselection.get("rule") in {"preselect", "preselect_none"}:
                 # primeiro as escolhidas entre as da pesquisa, depois as do aspeto, pela ordem das legendas
                 chosen_artifact_results = [*chosen_artifact_results, *visual_picks]
