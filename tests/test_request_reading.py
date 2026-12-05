@@ -243,14 +243,8 @@ class TestAnalyticsSubject(unittest.TestCase):
         asyncio.run(gateway.aggregate_artifacts(museum_slug="mnaa", museum_id="mnaa", subject="gregorio lopes", order="asc", size=8))
         return gateway._client.bodies[0]["query"]["bool"]["must"][0]["multi_match"]
 
-    def test_off_by_default_and_unchanged(self) -> None:
-        self.assertIs(Settings(_env_file=None).CHAT_CATALOGUE_ANALYTICS_STRICT_SUBJECT, False)
+    def test_every_word_is_required_and_the_author_counts(self) -> None:
         match = self._subject_match()
-        self.assertEqual((match["type"], match["minimum_should_match"]), ("best_fields", "75%"))
-        self.assertFalse(any(field.startswith("creators") for field in match["fields"]))
-
-    def test_on_every_word_is_required_and_the_author_counts(self) -> None:
-        match = self._subject_match(CHAT_CATALOGUE_ANALYTICS_STRICT_SUBJECT=True)
         self.assertEqual((match["type"], match["operator"]), ("cross_fields", "and"))
         self.assertNotIn("minimum_should_match", match)
         self.assertIn("creators.text^3", match["fields"])

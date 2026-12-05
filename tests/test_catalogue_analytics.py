@@ -1,4 +1,4 @@
-"""Analítica do acervo por regras (CHAT_CATALOGUE_ANALYTICS): reconhecimento,
+"""Analítica do acervo por regras: reconhecimento,
 corpo da pesquisa e resposta por template com cartões.
 
     python -m unittest tests.test_catalogue_analytics
@@ -72,7 +72,7 @@ class _FakeClient:
         return {"hits": {"total": {"value": 2}, "hits": [
             {"_score": 1.0, "_source": {"artifact_id": "a1", "inventory_number": "17673", "title": "Pano de mesa", "museum_id": "mnt", "start_year": 1470, "end_year": 1480, "in_tour": False}},
             {"_score": 1.0, "_source": {"artifact_id": "a2", "inventory_number": "14409", "title": "Colcha", "museum_id": "mnt", "start_year": 1501, "end_year": 1700, "in_tour": True}},
-        ]}, "aggregations": {"seculos": {"buckets": [{"key": 1701, "doc_count": 5}, {"key": 1801, "doc_count": 9}]},
+        ]}, "aggregations": {"seculos": {"buckets": [{"key": 18, "doc_count": 5}, {"key": 19, "doc_count": 9}]},
                             "autores": {"buckets": [{"key": "raiz:autor:1", "doc_count": 12, "ficha": {"hits": {"hits": [
                                 {"_source": {"creator_ids": ["raiz:autor:9", "raiz:autor:1"], "creators": ["Outro", "Malhoa, José"]}}]}}}]}}}
 
@@ -112,9 +112,10 @@ class TestGatewayBody(unittest.TestCase):
     def test_aggregations(self) -> None:
         gateway, fake = self._gateway()
         result = asyncio.run(gateway.aggregate_artifacts(museum_slug="mnt", museum_id="mnt", centuries=True, top_creators=5))
-        self.assertEqual(fake.bodies[0]["aggs"]["seculos"]["histogram"], {"field": "start_year", "interval": 100, "offset": 1, "min_doc_count": 1})
+        # pelo século de início da ficha (um histograma de start_year punha o ano -500 no século VI a.C.)
+        self.assertEqual(fake.bodies[0]["aggs"]["seculos"], {"terms": {"field": "start_century", "size": 200}})
         self.assertEqual(fake.bodies[0]["aggs"]["autores"]["terms"], {"field": "creator_ids", "size": 5})
-        self.assertEqual(result["centuries"], [(1701, 5), (1801, 9)])
+        self.assertEqual(result["centuries"], [(18, 5), (19, 9)])
         self.assertEqual(result["creators"], [("Malhoa, José", 12)])   # nome original, não a chave normalizada
         self.assertEqual(result["total_attributed"], 10)
         self.assertNotIn("search_text", str(fake.bodies[0]))
@@ -147,7 +148,7 @@ DOCS = [
 
 class TestFastPath(_Base):
     def _service_with(self, gateway, **flags):
-        settings = self._settings(**{"CHAT_TOUR_LOCATION_ANSWERS": True, "CHAT_CATALOGUE_ANALYTICS": True, "CHAT_DETERMINISTIC_SMALLTALK": True, **flags})
+        settings = self._settings(**{"CHAT_TOUR_LOCATION_ANSWERS": True, "CHAT_DETERMINISTIC_SMALLTALK": True, **flags})
         service = self._service(settings)      # _FailingLLM: o LLM nunca pode ser chamado
         service.opensearch_gateway = gateway
         return service
@@ -196,7 +197,7 @@ class TestFastPath(_Base):
         self.assertEqual(len(response.artifact_results), 3)
 
     def test_centuries(self) -> None:
-        gateway = _AnalyticsGateway([], total_all=100, total_dated=90, centuries=[(1701, 30), (1801, 50), (1901, 10)])
+        gateway = _AnalyticsGateway([], total_all=100, total_dated=90, centuries=[(18, 30), (19, 50), (20, 10)])
         service = self._service_with(gateway)
         response = asyncio.run(service.handle_message(self._request("de que século é a maioria das peças?")))
         self.assertEqual(response.reply, "Das 90 peças com data na ficha do museu, a maioria é do século XIX (50). Por século: XVIII 30, XIX 50, XX 10. Sem data na ficha: 10.")
@@ -219,11 +220,6 @@ class TestFastPath(_Base):
         service = self._service_with(gateway)
         response = asyncio.run(service.handle_message(self._request("qual a peça mais antiga?")))
         self.assertEqual(response.reply, "Não encontrei peças com data na ficha do museu para responder a isso.")
-
-    def test_flag_off_goes_to_the_router(self) -> None:
-        service = self._service_with(_AnalyticsGateway(DOCS), CHAT_CATALOGUE_ANALYTICS=False)
-        with self.assertRaises(_RouterCalled):
-            asyncio.run(service.handle_message(self._request("Qual é a peça mais antiga?")))
 
     def test_rooms_and_location_keep_precedence(self) -> None:
         service = self._service_with(_AnalyticsGateway(DOCS))

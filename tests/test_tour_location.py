@@ -87,6 +87,19 @@ class _Logger:
         self.events.append(event)
 
 
+def not_a_listing(message: str):
+    """A resposta de um modelo falso à primeira pergunta das listagens do acervo («Que resposta espera o
+    visitante?»): «A», peças do museu, que deixa o pedido seguir para a pesquisa. None se `message` for
+    outro pedido. As listagens fazem-se sempre; os testes da pesquisa não as contam nos pedidos ao modelo."""
+    if "Que resposta espera o visitante?" not in str(message):
+        return None
+    from app.schemas.chat import ResponseFormatObject
+    from app.services.llm_service import LLMResponse
+
+    return LLMResponse(text='{"resposta": "A"}', model="pre", response_format=ResponseFormatObject(type="json_object"),
+                       parsed_json={"resposta": "A"}, finish_reason="stop")
+
+
 class _Base(unittest.TestCase):
     POI_BY_MUSEUM: dict = {"mnt": POI}
     TOUR_LOCATIONS: dict = {}  # sem lugares da visita 3DVista: só os poi_tours

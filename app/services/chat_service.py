@@ -5742,12 +5742,11 @@ class ChatService:
                 return await self._answer_tour_room_fast_path(room_query=room_query, **tour_kwargs)
             if self._is_tour_pieces_list_query(payload.message):
                 return await self._answer_tour_pieces_fast_path(**tour_kwargs)
-            if bool(getattr(self.settings, "CHAT_CATALOGUE_ANALYTICS", False)):
-                # «Qual delas é a mais antiga?»: com o pedido reescrito, a
-                # estatística sabe de que peças se fala
-                analytics = parse_catalogue_analytics(reading_request or payload.message)
-                if analytics is not None:
-                    return await self._answer_catalogue_analytics_fast_path(analytics=analytics, **tour_kwargs)
+            # Analítica do acervo. «Qual delas é a mais antiga?»: com o pedido
+            # reescrito, a estatística sabe de que peças se fala
+            analytics = parse_catalogue_analytics(reading_request or payload.message)
+            if analytics is not None:
+                return await self._answer_catalogue_analytics_fast_path(analytics=analytics, **tour_kwargs)
 
         if (
             self.settings.CHAT_DETERMINISTIC_SMALLTALK
@@ -5765,13 +5764,12 @@ class ChatService:
                 status_cb=status_cb,
             )
 
-        # CHAT_CATALOGUE_LISTINGS: «que autores há?», «que tipos de peças tem o
+        # Listagens do acervo: «que autores há?», «que tipos de peças tem o
         # museu?». Não é uma pesquisa: responde-se com o que existe em todas as
         # fichas. Só para mensagens novas; um seguimento («De que é feita?»)
         # fala de peças já mostradas.
         if (
-            bool(getattr(self.settings, "CHAT_CATALOGUE_LISTINGS", False))
-            and requested_format.type == "text"
+            requested_format.type == "text"
             and not reading_request
             and not bool(context_policy.get("use_history_for_query", False))
             and not self._selected_artifact_from_metadata(payload.metadata if isinstance(payload.metadata, dict) else None)
@@ -8301,7 +8299,7 @@ class ChatService:
             return raw
         return readable_catalogue_date(raw, doc.get("start_year"), doc.get("end_year"))
 
-    # ----- Listagens do acervo (CHAT_CATALOGUE_LISTINGS) ----- #
+    # ----- Listagens do acervo ----- #
 
     async def _read_listing_request_with_llm(self, *, message: str) -> ListingFacet | None:
         """O modelo de pré-processamento diz se a mensagem pede uma lista do que
@@ -8594,7 +8592,7 @@ class ChatService:
             },
         )
 
-    # ----- Analítica do acervo (CHAT_CATALOGUE_ANALYTICS) ----- #
+    # ----- Analítica do acervo ----- #
 
     def _analytics_date_label(self, doc: dict[str, object], language: str) -> str:
         """«do século XVIII», «dos séculos XVIII a XIX», «de 1730», «de 1715–1730»."""
@@ -8737,11 +8735,8 @@ class ChatService:
                 intro += translate("message.analytics_count_cards", language)
             facts = [f"{'Objects' if en else 'Peças'} {scope}{subject_text}{period_text}: {total_all}; {dated_note}"]
         elif kind == CENTURIES:
-            by_field = bool(result.get("centuries_by_field"))
-            buckets = sorted(
-                ((int(key) if by_field else century_of(int(key)), count) for key, count in result.get("centuries") or []),
-                key=lambda b: b[0],
-            )
+            # as chaves são séculos (o campo start_century do índice; negativo antes de Cristo)
+            buckets = sorted(((int(key), count) for key, count in result.get("centuries") or []), key=lambda b: b[0])
             if not buckets:
                 intro = translate("message.analytics_none", language, scope=scope, subject=subject_text)
             else:

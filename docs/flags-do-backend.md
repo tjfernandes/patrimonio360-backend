@@ -17,6 +17,17 @@ desse caminho. A classificação foi feita flag a flag, mas sem correr o backend
 | Ligadas desde sempre | 7 |
 | Ficam como configuração | 16 |
 
+## Já feito
+
+- **As 7 sem uso** saíram no PR #76.
+- **Analítica e listagens** (4): `CHAT_CATALOGUE_ANALYTICS`, `CHAT_CATALOGUE_ANALYTICS_STRICT_SUBJECT`,
+  `CHAT_CATALOGUE_ANALYTICS_CENTURY_FIELD` e `CHAT_CATALOGUE_LISTINGS` passaram a comportamento fixo. Com elas
+  saíram o caminho da contagem por histograma de anos e o do assunto por 75% das palavras, e quatro testes do
+  comportamento desligado. Como a pergunta das listagens passou a fazer-se em todas as pesquisas, os modelos falsos
+  dos testes da pesquisa respondem-lhe à parte (`not_a_listing`, em `tests/test_tour_location.py`).
+
+As contagens e as listas abaixo são as de 2026-12-05, antes destas saídas.
+
 ## 1. Passar a comportamento fixo (53)
 
 Ligadas em produção e a fazer o que o chat faz hoje. São as que podem deixar de ser flag: o comportamento fica
