@@ -57,7 +57,7 @@ class _WithObjects(_Base):
         self.store = PanoramaObjectStore(self._tmp.name, check_interval=0.0)
 
     def _enabled(self, **overrides):
-        settings = self._settings(CHAT_TOUR_LOCATION_ANSWERS=True, TOUR_OBJECT_TARGETS_ENABLED=True, **overrides)
+        settings = self._settings(TOUR_OBJECT_TARGETS_ENABLED=True, **overrides)
         service = self._service(settings)
         service._panorama_object_store = self.store
         return service
@@ -193,7 +193,7 @@ class TestDetailContextTargets(_WithObjects):
     alvo à mesma peça relacionada (2026-11-20: a ficha só dava hotspots)."""
 
     def _service_with_related(self, **overrides):
-        settings = self._settings(**{"CHAT_TOUR_LOCATION_ANSWERS": True, "TOUR_OBJECT_TARGETS_ENABLED": True, **overrides})
+        settings = self._settings(**{"TOUR_OBJECT_TARGETS_ENABLED": True, **overrides})
         service = self._service(settings)
         service._panorama_object_store = self.store
         service.opensearch_gateway = _RelatedGateway()
@@ -301,7 +301,7 @@ class _WithGraph(_Base):
         self.graph = TourGraph(GRAPH)
 
     def _enabled(self, **overrides):
-        service = self._service(self._settings(CHAT_TOUR_LOCATION_ANSWERS=True, TOUR_OBJECT_TARGETS_ENABLED=True, **overrides))
+        service = self._service(self._settings(TOUR_OBJECT_TARGETS_ENABLED=True, **overrides))
         service._panorama_object_store = self.store
         return service
 
@@ -399,7 +399,7 @@ class TestClosestTargets(_WithGraph):
         self.assertEqual([(t.overlay_id, t.panorama_key) for t in targets], [("ov3", "pan_musica_2"), ("ov2", "pan_musica")])
 
     def test_hotspots_do_not_need_object_targets(self) -> None:
-        service = self._service(self._settings(CHAT_TOUR_LOCATION_ANSWERS=True))
+        service = self._service(self._settings())
         service._panorama_object_store = self.store
         self.assertEqual(self._panorama(service, "38090"), "pan_cantonal_2")
         self.assertIsNone(self._panorama(service, "2001"))   # sem TOUR_OBJECT_TARGETS_ENABLED não há alvos de objetos

@@ -31,6 +31,11 @@ desse caminho. A classificação foi feita flag a flag, mas sem correr o backend
   lexical procura sempre no autor, na categoria, no material e no centro de fabrico, e os filtros vão sempre dentro
   do kNN. Os embedders bge-m3, que não têm instrução de pergunta, embebem-na como documento.
 
+- **Sítio da visita** (3): `CHAT_TOUR_LOCATION_ANSWERS`, `CHAT_TOUR_CONTEXT_LLM_WORDING` e
+  `CHAT_ROOM_BEFORE_ROUTE` passaram a comportamento fixo: «Onde estou?», as salas e as peças da visita respondem-se
+  sempre pela posição na visita, a frase é sempre redigida pelo modelo (com o texto por template quando ele falha),
+  e o nome completo de uma sala ganha sempre à regra dos percursos.
+
 As contagens e as listas abaixo são as de 2026-12-05, antes destas saídas.
 
 ## 1. Passar a comportamento fixo (53)

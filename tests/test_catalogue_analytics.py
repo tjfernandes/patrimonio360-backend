@@ -148,7 +148,7 @@ DOCS = [
 
 class TestFastPath(_Base):
     def _service_with(self, gateway, **flags):
-        settings = self._settings(**{"CHAT_TOUR_LOCATION_ANSWERS": True, "CHAT_DETERMINISTIC_SMALLTALK": True, **flags})
+        settings = self._settings(**{"CHAT_DETERMINISTIC_SMALLTALK": True, **flags})
         service = self._service(settings)      # _FailingLLM: o LLM nunca pode ser chamado
         service.opensearch_gateway = gateway
         return service

@@ -1,5 +1,5 @@
 """«Que peças posso ver nesta visita?»: todas as peças assinaladas na visita,
-pela ordem da visita, sem pesquisa nem LLM (CHAT_TOUR_LOCATION_ANSWERS).
+pela ordem da visita, sem pesquisa nem LLM.
 
     python -m unittest tests.test_tour_pieces_list
 """
@@ -83,13 +83,6 @@ class TestAnswer(_Base):
         response = asyncio.run(service.handle_message(self._request("que peças há na visita?")))
         self.assertEqual(response.artifact_results, [])
         self.assertIn("não tem peças assinaladas", response.reply)
-
-    def test_flag_off_goes_to_the_router(self) -> None:
-        from tests.test_tour_location import _RouterCalled
-
-        service = self._service(self._settings(CHAT_TOUR_LOCATION_ANSWERS=False))
-        with self.assertRaises(_RouterCalled):
-            asyncio.run(service.handle_message(self._request("Que peças posso ver nesta visita?")))
 
 
 if __name__ == "__main__":
