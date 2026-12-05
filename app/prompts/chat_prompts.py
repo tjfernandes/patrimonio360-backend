@@ -2,6 +2,8 @@ import json
 import re
 from typing import Any
 
+from app.prompts.parts import SplitPrompt, split_at
+
 
 ROUTER_SYSTEM_PROMPT_PT = (
     "Encaminha pedidos do assistente virtual de museu.\n"
@@ -358,15 +360,18 @@ def _card_summary_prompt(*, user_message: str | None, card: str, language: str |
             "of, what kind of object it is), say what the record says, even when it is not what was asked for. "
             if user_message else ""
         )
-        return (
-            f"You are the pre-processor of a museum guide. {asked}"
-            "Below is the record of one of the objects the visitor will be shown. Write the text that goes on the card "
-            "of that object: say briefly what the object is, in one or two short sentences, at most 25 words in all, in "
-            f"English, using only what is in the record. {about_request}"
-            "Do not repeat the title, do not give the inventory number and do not mention the virtual tour or rooms. "
-            "Plain text, no bold and no lists.\n"
-            'Answer with JSON only: {"frase": "..."}\n\n'
-            f"RECORD:\n{card}"
+        return split_at(
+            (
+                f"You are the pre-processor of a museum guide. {asked}"
+                "Below is the record of one of the objects the visitor will be shown. Write the text that goes on the card "
+                "of that object: say briefly what the object is, in one or two short sentences, at most 20 words in all, in "
+                f"English, using only what is in the record. {about_request}"
+                "Do not repeat the title, do not give the inventory number and do not mention the virtual tour or rooms. "
+                "Plain text, no bold and no lists.\n"
+                'Answer with JSON only: {"frase": "..."}\n\n'
+                f"RECORD:\n{card}"
+            ),
+            "RECORD:\n",
         )
     asked = f"O visitante pediu:\n«{user_message}»\n\n" if user_message else ""
     about_request = (
@@ -374,17 +379,20 @@ def _card_summary_prompt(*, user_message: str | None, card: str, language: str |
         "que tipo de peça é), diz o que a ficha diz, mesmo quando não é o que foi pedido. "
         if user_message else ""
     )
-    return (
-        f"És o pré-processador de um guia de museu. {asked}"
-        "Abaixo está a ficha de uma das peças que lhe vão ser mostradas. Escreve o texto que vai no cartão dessa peça: "
-        "diz brevemente o que a peça é, em uma ou duas frases curtas, com no máximo 25 palavras ao todo, em português "
-        f"de Portugal, só com o que está na ficha. {about_request}"
-        "Não repitas o título, não digas o número de inventário e não fales da visita virtual nem de salas. Escreve "
-        "como se escreve em Portugal, com o verbo conjugado («que representa», «que mostra») e nunca com o gerúndio "
-        "(formas acabadas em -ando, -endo, -indo, como «representando» ou «mostrando»). Não omitas os artigos. Texto "
-        "simples, sem negrito nem listas.\n"
-        'Responde só com JSON: {"frase": "..."}\n\n'
-        f"FICHA:\n{card}"
+    return split_at(
+        (
+            f"És o pré-processador de um guia de museu. {asked}"
+            "Abaixo está a ficha de uma das peças que lhe vão ser mostradas. Escreve o texto que vai no cartão dessa peça: "
+            "diz brevemente o que a peça é, em uma ou duas frases curtas, com no máximo 20 palavras ao todo, em português "
+            f"de Portugal, só com o que está na ficha. {about_request}"
+            "Não repitas o título, não digas o número de inventário e não fales da visita virtual nem de salas. Escreve "
+            "como se escreve em Portugal, com o verbo conjugado («que representa», «que mostra») e nunca com o gerúndio "
+            "(formas acabadas em -ando, -endo, -indo, como «representando» ou «mostrando»). Não omitas os artigos. Texto "
+            "simples, sem negrito nem listas.\n"
+            'Responde só com JSON: {"frase": "..."}\n\n'
+            f"FICHA:\n{card}"
+        ),
+        "FICHA:\n",
     )
 
 
@@ -398,62 +406,74 @@ def build_draft_sentence_prompt(
         return _card_summary_prompt(user_message=user_message, card=card, language=language)
     if _normalize_language(language) == "en":
         asked = f"The visitor asked:\n«{user_message}»\n\n" if user_message else ""
-        return (
-            f"You are the pre-processor of a museum guide. {asked}"
-            "Below is the record of one of the objects the visitor will be shown. Say very briefly what the object is: "
-            "one sentence of at most 15 words, in English, using only what is in the record. Do not repeat the title, "
-            "do not give the inventory number and do not mention the virtual tour or rooms.\n"
-            'Answer with JSON only: {"frase": "..."}\n\n'
-            f"RECORD:\n{card}"
+        return split_at(
+            (
+                f"You are the pre-processor of a museum guide. {asked}"
+                "Below is the record of one of the objects the visitor will be shown. Say very briefly what the object is: "
+                "one sentence of at most 15 words, in English, using only what is in the record. Do not repeat the title, "
+                "do not give the inventory number and do not mention the virtual tour or rooms.\n"
+                'Answer with JSON only: {"frase": "..."}\n\n'
+                f"RECORD:\n{card}"
+            ),
+            "RECORD:\n",
         )
     asked = f"O visitante pediu:\n«{user_message}»\n\n" if user_message else ""
-    return (
-        f"És o pré-processador de um guia de museu. {asked}"
-        "Abaixo está a ficha de uma das peças que lhe vão ser mostradas. Diz muito brevemente o que a peça é: uma frase "
-        "com no máximo 15 palavras, em português de Portugal, só com o que está na ficha. Não repitas o título, não digas "
-        "o número de inventário e não fales da visita virtual nem de salas. Escreve como se escreve em Portugal: "
-        "não uses o gerúndio (formas acabadas em -ando, -endo, -indo); em vez dele usa «a» com o infinitivo ou «que» "
-        "com o verbo. Não omitas os artigos.\n"
-        'Responde só com JSON: {"frase": "..."}\n\n'
-        f"FICHA:\n{card}"
+    return split_at(
+        (
+            f"És o pré-processador de um guia de museu. {asked}"
+            "Abaixo está a ficha de uma das peças que lhe vão ser mostradas. Diz muito brevemente o que a peça é: uma frase "
+            "com no máximo 15 palavras, em português de Portugal, só com o que está na ficha. Não repitas o título, não digas "
+            "o número de inventário e não fales da visita virtual nem de salas. Escreve como se escreve em Portugal: "
+            "não uses o gerúndio (formas acabadas em -ando, -endo, -indo); em vez dele usa «a» com o infinitivo ou «que» "
+            "com o verbo. Não omitas os artigos.\n"
+            'Responde só com JSON: {"frase": "..."}\n\n'
+            f"FICHA:\n{card}"
+        ),
+        "FICHA:\n",
     )
 
 
 def _answer_opening_prompt(*, user_message: str, cards: str, language: str | None) -> str:
     """O texto da resposta quando as peças se dizem nos cartões (CHAT_CARD_SUMMARIES): responde ao que foi perguntado."""
     if _normalize_language(language) == "en":
-        return (
-            "You are the pre-processor of a museum guide. The visitor asked:\n"
-            f"«{user_message}»\n\n"
-            "Below are the records of the objects the visitor will be shown on cards, in the order they appear. Each "
-            "card already says what its object is. You write only the answer to the request: one short sentence, of at "
-            "most 25 words, in English, that holds for the objects as a whole and speaks of none in particular. What "
-            "answers the request is enough: do not add periods, styles, techniques or provenances that were not asked "
-            "for. Use only what is in the records. If the visitor asked who, when, where or whether there are any, the "
-            "sentence answers that; if the records give different answers (several makers, several dates), the sentence "
-            "says there are several, without picking one, and a date is given as it is in the records, without "
-            "rounding it. If the objects are not what was asked for, the sentence says what "
-            "they are. Do not write titles of objects or inventory numbers, do not say how many there are, do not say "
-            "which museum they are in and do not mention the virtual tour. Plain text, no bold and no lists.\n"
-            'Answer with JSON only: {"abertura": "..."}\n\n'
-            f"RECORDS:\n{cards}"
+        return split_at(
+            (
+                "You are the pre-processor of a museum guide. The visitor asked:\n"
+                f"«{user_message}»\n\n"
+                "Below are the records of the objects the visitor will be shown on cards, in the order they appear. Each "
+                "card already says what its object is. You write only the answer to the request: one short sentence, of at "
+                "most 25 words, in English, that holds for the objects as a whole and speaks of none in particular. What "
+                "answers the request is enough: do not add periods, styles, techniques or provenances that were not asked "
+                "for. Use only what is in the records. If the visitor asked who, when, where or whether there are any, the "
+                "sentence answers that; if the records give different answers (several makers, several dates), the sentence "
+                "says there are several, without picking one, and a date is given as it is in the records, without "
+                "rounding it. If the objects are not what was asked for, the sentence says what "
+                "they are. Do not write titles of objects or inventory numbers, do not say how many there are, do not say "
+                "which museum they are in and do not mention the virtual tour. Plain text, no bold and no lists.\n"
+                'Answer with JSON only: {"abertura": "..."}\n\n'
+                f"RECORDS:\n{cards}"
+            ),
+            "RECORDS:\n",
         )
-    return (
-        "És o pré-processador de um guia de museu. O visitante pediu:\n"
-        f"«{user_message}»\n\n"
-        "Abaixo estão as fichas das peças que lhe vão ser mostradas em cartões, pela ordem em que aparecem. Cada cartão "
-        "já diz o que a sua peça é. Tu escreves só a resposta ao pedido: uma frase curta, com 25 palavras no máximo, "
-        "em português de Portugal, que valha para o conjunto das peças e não fale de nenhuma em particular. Basta o "
-        "que responde ao pedido: não juntes épocas, estilos, técnicas ou proveniências que não foram pedidos. Usa só o "
-        "que está nas fichas. Se o visitante perguntou quem, quando, onde ou se há, a frase responde a isso; se as "
-        "fichas dão respostas diferentes (vários autores, várias datas), a frase diz que são várias, sem escolher uma, "
-        "e uma data diz-se como está nas fichas, sem a arredondar. Se as "
-        "peças não são o que foi pedido, a frase diz o que são. Não escrevas títulos de peças nem números de "
-        "inventário, não digas quantas são, não digas em que museu estão e não fales da visita virtual. Escreve como "
-        "se escreve em Portugal, com o verbo conjugado e nunca com o gerúndio (formas acabadas em -ando, -endo, "
-        "-indo). Texto simples, sem negrito nem listas.\n"
-        'Responde só com JSON: {"abertura": "..."}\n\n'
-        f"FICHAS:\n{cards}"
+    return split_at(
+        (
+            "És o pré-processador de um guia de museu. O visitante pediu:\n"
+            f"«{user_message}»\n\n"
+            "Abaixo estão as fichas das peças que lhe vão ser mostradas em cartões, pela ordem em que aparecem. Cada cartão "
+            "já diz o que a sua peça é. Tu escreves só a resposta ao pedido: uma frase curta, com 25 palavras no máximo, "
+            "em português de Portugal, que valha para o conjunto das peças e não fale de nenhuma em particular. Basta o "
+            "que responde ao pedido: não juntes épocas, estilos, técnicas ou proveniências que não foram pedidos. Usa só o "
+            "que está nas fichas. Se o visitante perguntou quem, quando, onde ou se há, a frase responde a isso; se as "
+            "fichas dão respostas diferentes (vários autores, várias datas), a frase diz que são várias, sem escolher uma, "
+            "e uma data diz-se como está nas fichas, sem a arredondar. Se as "
+            "peças não são o que foi pedido, a frase diz o que são. Não escrevas títulos de peças nem números de "
+            "inventário, não digas quantas são, não digas em que museu estão e não fales da visita virtual. Escreve como "
+            "se escreve em Portugal, com o verbo conjugado e nunca com o gerúndio (formas acabadas em -ando, -endo, "
+            "-indo). Texto simples, sem negrito nem listas.\n"
+            'Responde só com JSON: {"abertura": "..."}\n\n'
+            f"FICHAS:\n{cards}"
+        ),
+        "FICHAS:\n",
     )
 
 
@@ -465,23 +485,29 @@ def build_draft_opening_prompt(
     if card_summaries:
         return _answer_opening_prompt(user_message=user_message, cards=cards, language=language)
     if _normalize_language(language) == "en":
-        return (
-            "You are the pre-processor of a museum guide. The visitor asked:\n"
-            f"«{user_message}»\n\n"
-            "Below are the records of the objects the visitor will be shown, in the order they appear. Write one short "
-            "sentence, in English, that introduces them in answer to the request. Do not count the objects, do not list "
-            "them and do not mention the virtual tour.\n"
-            'Answer with JSON only: {"abertura": "..."}\n\n'
-            f"RECORDS:\n{cards}"
+        return split_at(
+            (
+                "You are the pre-processor of a museum guide. The visitor asked:\n"
+                f"«{user_message}»\n\n"
+                "Below are the records of the objects the visitor will be shown, in the order they appear. Write one short "
+                "sentence, in English, that introduces them in answer to the request. Do not count the objects, do not list "
+                "them and do not mention the virtual tour.\n"
+                'Answer with JSON only: {"abertura": "..."}\n\n'
+                f"RECORDS:\n{cards}"
+            ),
+            "RECORDS:\n",
         )
-    return (
-        "És o pré-processador de um guia de museu. O visitante pediu:\n"
-        f"«{user_message}»\n\n"
-        "Abaixo estão as fichas das peças que lhe vão ser mostradas, pela ordem em que aparecem. Escreve uma frase "
-        "curta, em português de Portugal, que as apresente em resposta ao pedido. Não contes as peças, não as "
-        "enumeres e não fales da visita virtual.\n"
-        'Responde só com JSON: {"abertura": "..."}\n\n'
-        f"FICHAS:\n{cards}"
+    return split_at(
+        (
+            "És o pré-processador de um guia de museu. O visitante pediu:\n"
+            f"«{user_message}»\n\n"
+            "Abaixo estão as fichas das peças que lhe vão ser mostradas, pela ordem em que aparecem. Escreve uma frase "
+            "curta, em português de Portugal, que as apresente em resposta ao pedido. Não contes as peças, não as "
+            "enumeres e não fales da visita virtual.\n"
+            'Responde só com JSON: {"abertura": "..."}\n\n'
+            f"FICHAS:\n{cards}"
+        ),
+        "FICHAS:\n",
     )
 
 
@@ -617,29 +643,45 @@ _NATIONAL_TREASURE_RULE_EN = (
 # Escolha dos cartões antes da resposta (CHAT_PRESELECT_CARDS), pelo modelo de
 # pré-processamento. Redação medida a 2026-11-16; uma variante que pedia
 # primeiro a «pista» distintiva baixou o Qwen de 39/42 para 17/42.
+# A escolha dos cartões, na forma que a AMÁLIA lê melhor (docs/pre-processamento-na-amalia.md): a instrução na
+# mensagem de sistema e, antes da lista, o que o visitante pede e se é uma peça concreta ou várias. Com a
+# instrução junto dos cartões, um pedido por uma peça concreta («Fala-me da Custódia de Belém.») ficava com
+# oito cartões; com a lista pedida sem mais, os pedidos por várias peças perdiam cartões certos.
 _CARD_PRESELECTION_PT = (
-    "És o pré-processador de um guia de museu. Abaixo estão os cartões das peças que a pesquisa devolveu para o "
-    "pedido de um visitante.\n\n"
-    "CARTÕES:\n{cards}\n\nPEDIDO DO VISITANTE: {message}\n\n"
-    "Indica os cartões que correspondem ao que o visitante pede. Se pede uma peça concreta (pelo nome por que é "
-    "conhecida, autor, proveniência ou n.º de inventário), devolve só essa. Se o pedido é genérico, devolve todos "
-    "os que correspondem. Usa apenas os factos dos cartões. "
-    'Responde só com JSON: {{"cartoes": ["doc_N", ...]}}'
+    "És o pré-processador de um guia de museu. Recebes os cartões das peças que a pesquisa devolveu para o pedido de um "
+    "visitante e escolhes os que correspondem ao pedido. Não respondes ao visitante.\n\n"
+    "Primeiro diz o que o visitante pede e se é uma peça concreta (conhecida por um nome, um autor, uma proveniência ou um "
+    "n.º de inventário) ou várias peças (um tipo, um tema, uma época, um material). Depois indica os cartões: se é uma peça "
+    "concreta, só o cartão dessa peça (ou os das suas partes, se a peça tem várias); se são várias peças, todos os cartões "
+    "que são do que se pede. Usa apenas os factos dos cartões.\n"
+    'Devolves só JSON: {"o_que_pede": "em poucas palavras", "pede": "uma peça concreta" ou "várias peças", '
+    '"cartoes": ["doc_N", ...]}'
 )
 _CARD_PRESELECTION_EN = (
-    "You are the pre-processor of a museum guide. Below are the cards of the objects the search returned for a "
-    "visitor's request.\n\n"
-    "CARDS:\n{cards}\n\nVISITOR'S REQUEST: {message}\n\n"
-    "State which cards match what the visitor asks for. If they ask for one specific object (by the name it is "
-    "known by, maker, provenance or inventory number), return only that one. If the request is generic, return "
-    "every card that matches. Use only the facts in the cards. "
-    'Reply with JSON only: {{"cartoes": ["doc_N", ...]}}'
+    "You are the pre-processor of a museum guide. You get the cards of the objects the search returned for a visitor's "
+    "request and you choose the ones that match the request. You do not answer the visitor.\n\n"
+    "First say what the visitor asks for and whether it is one specific object (known by a name, a maker, a provenance or "
+    "an inventory number) or several objects (a kind, a theme, a period, a material). Then give the cards: if it is one "
+    "specific object, only the card of that object (or of its parts, if it has several); if it is several objects, every "
+    "card that is what was asked for. Use only the facts in the cards.\n"
+    'Reply with JSON only: {"o_que_pede": "in a few words", "pede": "uma peça concreta" or "várias peças", '
+    '"cartoes": ["doc_N", ...]}'
 )
 
 
 def build_card_preselection_prompt(*, cards_context: str, user_message: str, language: str | None = None) -> str:
-    template = _CARD_PRESELECTION_EN if _normalize_language(language) == "en" else _CARD_PRESELECTION_PT
-    return template.format(cards=cards_context, message=(user_message or "").strip())
+    message = (user_message or "").strip()
+    if _normalize_language(language) == "en":
+        return SplitPrompt(
+            system=_CARD_PRESELECTION_EN,
+            user=f"CARDS:\n{cards_context}\n\nVISITOR'S REQUEST: «{message}»\n\n"
+                 "Return the JSON with the cards that match this request (do not answer it).",
+        )
+    return SplitPrompt(
+        system=_CARD_PRESELECTION_PT,
+        user=f"CARTÕES:\n{cards_context}\n\nPEDIDO DO VISITANTE: «{message}»\n\n"
+             "Devolve o JSON com os cartões que correspondem a este pedido (não lhe respondas).",
+    )
 
 
 def build_visual_pick_prompt(*, user_message: str, pieces: list[tuple[str, str]]) -> str:
@@ -657,14 +699,21 @@ def build_visual_pick_prompt(*, user_message: str, pieces: list[tuple[str, str]]
     Custa cerca de 1,3 s (mediana, 20 pedidos), em paralelo com a pré-seleção.
     """
     lines = "\n".join(f"doc_{index} | {title} | {facts}" for index, (title, facts) in enumerate(pieces, start=1))
-    return (
-        f"Um visitante do museu pede: «{(user_message or '').strip()}»\n\n"
-        "PEÇAS (título e o que se vê na fotografia de cada uma):\n"
-        f"{lines}\n\n"
-        "Para cada peça, diz se o aspeto dela corresponde ao pedido. «sim» só quando a peça é do tipo pedido e tem "
-        "tudo o que o pedido diz da cor, do material ou do que nela aparece; se falha uma dessas coisas "
-        "(o tipo certo mas outra cor ou outro material, por exemplo), «não».\n"
-        'Responde só com JSON, com todas as peças pela ordem: {"doc_1": "sim" ou "não", "doc_2": ...}'
+    return SplitPrompt(
+        system=(
+            "És o pré-processador de um guia de museu. Recebes o pedido de um visitante e uma lista de peças, cada uma com o "
+            "título e o que se vê na fotografia dela. Não respondes ao visitante.\n\n"
+            "Para cada peça, diz se o aspeto dela corresponde ao pedido. «sim» só quando a peça é do tipo pedido e tem "
+            "tudo o que o pedido diz da cor, do material ou do que nela aparece; se falha uma dessas coisas "
+            "(o tipo certo mas outra cor ou outro material, por exemplo), «não».\n"
+            'Devolves só JSON, numa linha, com todas as peças pela ordem: {"doc_1": "sim" ou "não", "doc_2": ...}'
+        ),
+        user=(
+            f"PEDIDO DO VISITANTE: «{(user_message or '').strip()}»\n\n"
+            "PEÇAS (título e o que se vê na fotografia de cada uma):\n"
+            f"{lines}\n\n"
+            "Devolve o JSON com «sim» ou «não» para cada peça (não respondas ao visitante)."
+        ),
     )
 
 

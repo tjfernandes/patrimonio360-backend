@@ -85,6 +85,7 @@ from app.prompts.query_planner_prompts import (
     build_follow_up_resolution_prompt,
     build_listing_guard_prompt,
     build_listing_request_prompt,
+    build_request_completion_prompt,
     build_request_reading_prompt,
     build_retrieval_query_rewrite_prompt,
     build_visual_request_prompt,
@@ -1436,7 +1437,7 @@ class ChatService:
                     response_format=ResponseFormatObject(type="json_object"),
                     system_prompt=None,
                     model_override=None,
-                    max_tokens=30,
+                    max_tokens=120,  # a resposta leva, antes do sim ou não, o que a mensagem pede
                 ),
                 timeout=3.0,
             )
@@ -1444,7 +1445,9 @@ class ChatService:
         except Exception as exc:  # noqa: BLE001 — sem resposta fica a pesquisa de texto
             log_event(logger, logging.WARNING, "multimodal.router.model_error", query_id=query_id, error=exc)
             return None
-        answer = str(data.get("resposta") or "").strip().upper()[:1] if isinstance(data, dict) else ""
+        said = fold(str(data.get("resposta") or "")) if isinstance(data, dict) else ""
+        # «sim» é o pedido pelo aspeto (a letra A da redação anterior); qualquer outra resposta não liga o ramo visual
+        answer = "A" if said in {"sim", "a"} else ("B" if said else "")
         log_event(
             logger, logging.INFO, "multimodal.router.model_decision",
             conversation_id=conversation_id, query_id=query_id, answer=answer,
@@ -3283,7 +3286,7 @@ class ChatService:
             response_format=ResponseFormatObject(type="json_object"),
             system_prompt=None,
             model_override=None,
-            max_tokens=30,
+            max_tokens=120,  # com a linha «o que pede» antes da letra
         )
         data = llm_response.parsed_json
         answer = str(data.get("resposta") or "").strip().upper()[:1] if isinstance(data, dict) else ""
@@ -3373,7 +3376,7 @@ class ChatService:
                 response_format=ResponseFormatObject(type="json_object"),
                 system_prompt=None,
                 model_override=None,
-                max_tokens=60,
+                max_tokens=120,  # com a linha «o que pede» antes da letra
             )
             data = llm_response.parsed_json
         except Exception as exc:  # noqa: BLE001
@@ -4564,7 +4567,7 @@ class ChatService:
                 response_format=ResponseFormatObject(type="json_object"),
                 system_prompt=None,
                 model_override=None,
-                max_tokens=60,
+                max_tokens=120,  # com a linha «o que pede» antes da letra
             )
             data = llm_response.parsed_json
         except Exception as exc:  # noqa: BLE001
@@ -6798,11 +6801,7 @@ class ChatService:
                         text=answer_draft.opening,
                         model=(
                             "deterministic:author_counts" if answer_draft.fixed_opening
-                            else str(
-                                getattr(self.settings, "CHAT_PREPROCESS_LLM_MODEL", "")
-                                if bool(getattr(self.settings, "CHAT_PREPROCESS_LLM_ENABLED", False))
-                                else self.settings.llm_model_resolved
-                            )
+                            else str(self.settings.llm_model_resolved)
                         ),
                         response_format=requested_format, finish_reason="stop",
                     )
@@ -8308,7 +8307,7 @@ class ChatService:
                     response_format=ResponseFormatObject(type="json_object"),
                     system_prompt=None,
                     model_override=None,
-                    max_tokens=60,
+                    max_tokens=120,  # com a linha «o que pede» antes da letra
                 )
             except Exception:
                 return ""
@@ -8318,7 +8317,8 @@ class ChatService:
         facet = LISTING_FACETS.get(await letter(build_listing_request_prompt(message=cleaned), "resposta"))
         if facet is None:
             return None
-        if await letter(build_listing_guard_prompt(message=cleaned), "nomeia") != "B":
+        # a segunda pergunta: «sim», a mensagem só pergunta em geral o que existe (não diz nada em concreto)
+        if await letter(build_listing_guard_prompt(message=cleaned), "geral") != "S":
             return None
         return facet
 
@@ -11149,11 +11149,41 @@ class ChatService:
         if not isinstance(data, dict) or not isinstance(data.get("seguimento"), bool):
             return None
         language = str(data.get("lingua") or "").strip().lower()
+        request = str(data.get("pedido") or "").strip()
+        if data["seguimento"] and self._fold_query_text(request) in {"", self._fold_query_text(cleaned)}:
+            # é um seguimento mas o pedido veio como a mensagem: a AMÁLIA completa-o quando só se lhe pede isso
+            request = await self._complete_follow_up_request(message=cleaned, state=state) or request
         return {
             "language": language if language in {"pt", "en", "es"} else None,
             "follow_up": bool(data["seguimento"]),
-            "request": str(data.get("pedido") or "").strip(),
+            "request": request,
         }
+
+    async def _complete_follow_up_request(self, *, message: str, state: ChatSessionState) -> str:
+        """O pedido de um seguimento, completado com a conversa anterior. Vazio se a chamada falhar."""
+        try:
+            response = await self.preprocess_llm_service.generate(
+                step="pedido_completo",
+                message=build_request_completion_prompt(history_lines=self._request_reading_history(state), message=message),
+                response_format=ResponseFormatObject(type="json_object"),
+                system_prompt=None,
+                model_override=None,
+                max_tokens=120,
+            )
+        except Exception:  # noqa: BLE001 — fica o pedido como veio
+            return ""
+        data = response.parsed_json
+        return self._bare_rewritten_request(data.get("pedido")) if isinstance(data, dict) else ""
+
+    @staticmethod
+    def _bare_rewritten_request(value: Any) -> str:
+        """O pedido reescrito sem o que a AMÁLIA às vezes lhe põe à volta: aspas, ou uma frase a anunciá-lo
+        («A mensagem reescrita é: 'Mostra-me brincos de prata.'» → «Mostra-me brincos de prata.»)."""
+        text = re.sub(r"\s+", " ", str(value or "")).strip()
+        announced = re.match(r"^[^'\"«“]{0,120}:\s*['\"«“](?P<request>.+?)['\"»”]\.?$", text)
+        if announced:
+            text = announced["request"]
+        return text.strip(" '\"«»“”")
 
     def _apply_request_reading(
         self,
@@ -12980,10 +13010,10 @@ class ChatService:
 
     @property
     def preprocess_llm_service(self) -> Any:
-        """O LLM das chamadas JSON antes da resposta (router, datas,
-        seguimento, reescrita, tema dos percursos, escolha dos cartões). Por
-        omissão é o LLM principal; com CHAT_PREPROCESS_LLM_ENABLED é o Qwen e
-        a AMÁLIA só escreve o texto final."""
+        """O LLM das chamadas JSON antes da resposta (leitura do pedido,
+        listagens, autor, reescrita, tema dos percursos, escolha dos cartões,
+        rascunho). É a AMÁLIA, como o do texto final; os testes põem aqui um
+        modelo falso à parte."""
         return getattr(self, "_preprocess_llm_service", None) or self.llm_service
 
     @preprocess_llm_service.setter
@@ -13043,7 +13073,7 @@ class ChatService:
                 self.preprocess_llm_service.generate(
                     step="escolha_visual",
                     message=prompt, response_format=ResponseFormatObject(type="json_object"),
-                    max_tokens=40 + 12 * len(lines),
+                    max_tokens=60 + 20 * len(lines),  # a AMÁLIA escreve uma peça por linha
                 ),
                 timeout=float(getattr(self.settings, "CHAT_PRESELECT_CARDS_TIMEOUT_SECONDS", 4.0) or 4.0),
             )
@@ -13126,9 +13156,9 @@ class ChatService:
                 self.preprocess_llm_service.generate(
                     step="pre_selecao_dos_cartoes",
                     message=prompt, response_format=ResponseFormatObject(type="json_object"),
-                    # a lista de rótulos gasta ~6 tokens por cartão: com 120 cabiam 20, e uma
-                    # escolha de mais cartões saía cortada e contava como falha
-                    max_tokens=max(120, 40 + 8 * len(artifact_results)),
+                    # a lista de rótulos gasta ~6 tokens por cartão (a AMÁLIA escreve-a com mudanças de
+                    # linha) e antes dela vem o que o visitante pede: uma escolha cortada contava como falha
+                    max_tokens=max(260, 120 + 10 * len(artifact_results)),
                 ),
                 timeout=float(getattr(self.settings, "CHAT_PRESELECT_CARDS_TIMEOUT_SECONDS", 4.0) or 4.0),
             )
@@ -13149,6 +13179,13 @@ class ChatService:
             index = int(match.group(1)) if match else 0
             if 1 <= index <= len(artifact_results) and index not in indices:
                 indices.append(index)
+        # A AMÁLIA diz primeiro se o pedido é por uma peça concreta ou por várias. Num pedido por várias
+        # peças a lista dela deixava de fora cartões certos (246 dos que o Qwen escolhia em 60 pedidos
+        # reais): ficam todos os da pesquisa. É no pedido por uma peça concreta que a escolha conta.
+        asks_for = fold(str(parsed.get("pede") or ""))
+        report["asks_for"] = "several" if asks_for.startswith(("varias", "several")) else ("one" if asks_for else None)
+        if report["asks_for"] == "several" and indices:
+            indices = list(range(1, len(artifact_results) + 1))
         report["model_cards"] = indices
         if not indices:
             if not labels and bool(getattr(self.settings, "CHAT_PRESELECT_EMPTY_IS_NONE", False)):

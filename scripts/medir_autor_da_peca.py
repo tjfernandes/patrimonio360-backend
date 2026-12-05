@@ -46,7 +46,7 @@ async def principal():
                 for _ in range(VEZES):
                     inicio = time.perf_counter()
                     r = await llm.generate(message=build_focused_author_prompt(message=mensagem, title=titulo, author=autor, previous=antes),
-                                           response_format=ResponseFormatObject(type="json_object"), max_tokens=30)
+                                           response_format=ResponseFormatObject(type="json_object"), max_tokens=120)
                     tempos.append((time.perf_counter() - inicio) * 1000)
                     dados = r.parsed_json
                     letras.append(str(dados.get("resposta") or "?").strip().upper()[:1] if isinstance(dados, dict) else "?")

@@ -304,6 +304,16 @@ class TestVisualIntentFromModel(_Base):
             with self.subTest(reply=reply):
                 self.assertIsNone(self._decide(reply)[0])
 
+    def test_the_question_is_yes_or_no_and_only_yes_turns_the_visual_branch_on(self) -> None:
+        # a redação para a AMÁLIA pergunta «sim ou não», com o que a mensagem pede dito antes
+        decision, pre = self._decide({"o_que_pede": "pinturas em que se veem barcos", "resposta": "Sim"})
+        self.assertTrue(decision.use_visual)
+        self.assertEqual(pre.prompts[0].user, "Mensagem de um visitante do museu:\n«pinturas com barcos»")
+        self.assertTrue(pre.prompts[0].system.endswith('"resposta": "sim" ou "não"}'))
+        for reply in ({"o_que_pede": "pelo autor", "resposta": "não"}, {"resposta": "talvez"}, {"resposta": ""}):
+            with self.subTest(reply=reply):
+                self.assertIsNone(self._decide(reply)[0])
+
     def test_flag_off_never_asks(self) -> None:
         decision, pre = self._decide({"resposta": "A"}, flag=False)
         self.assertIsNone(decision)

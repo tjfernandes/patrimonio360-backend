@@ -1,9 +1,9 @@
 """Temas das peças, lidos da ficha por um modelo e aceites segundo a validação de 2026-11-24.
 
-    python -m tools.enriquecimento.temas --museu mnaa            # pergunta ao modelo o que falta e guarda
-    python -m tools.enriquecimento.temas --museu mnaa --limite 20
+    python -m tools.enriquecimento.temas --museu mnaa --servidor http://127.0.0.1:8005/v1   # pergunta o que falta e guarda
+    python -m tools.enriquecimento.temas --museu mnaa --servidor … --limite 20
 
-O modelo de pré-processamento (CHAT_PREPROCESS_LLM_BASE_URL) responde, para cada tema, «sim» ou «não», e em
+O modelo servido em --servidor (API compatível com a da OpenAI) responde, para cada tema, «sim» ou «não», e em
 cada «sim» copia da ficha o excerto que o mostra. A resposta vai presa a um esquema JSON, e um «sim» só conta
 se o excerto existir mesmo na ficha. O que o modelo disse fica em `.cache/<museu>-temas.jsonl` (retoma sozinho);
 o que entra no índice decide-se em `aceitar`, sem modelo, por isso mudar as regras de aceitação não obriga a
@@ -160,9 +160,11 @@ def main() -> None:
     p.add_argument("--museu", required=True)
     p.add_argument("--limite", type=int, default=0, help="só as primeiras N peças por perguntar")
     p.add_argument("--concorrencia", type=int, default=3, help="pedidos em paralelo; o mesmo modelo serve produção")
+    p.add_argument("--servidor", required=True, help="o servidor do modelo (API compatível com a da OpenAI), por exemplo http://127.0.0.1:8005/v1")
     args = p.parse_args()
     s = get_settings()
-    url, modelo = s.CHAT_PREPROCESS_LLM_BASE_URL.rstrip("/"), s.CHAT_PREPROCESS_LLM_MODEL
+    url = args.servidor.rstrip("/")
+    modelo = httpx.get(url + "/models", timeout=10).json()["data"][0]["id"]
     fichas = [h["_source"] for h in scan(cliente(), index=s.OPENSEARCH_INDEX_ARTIFACT, size=500,
                                          query={"query": {"term": {"museum_id": args.museu}}, "_source": CAMPOS})]
     feitas = ler_cache(args.museu)

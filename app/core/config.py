@@ -72,22 +72,17 @@ class Settings(BaseSettings):
     # ou n.º de inventário mostra só as peças que correspondem («egito» ≈
     # «Egipto»), sem «ver mais». Sem bloco, os cartões ficam como hoje.
     CHAT_MODEL_SELECTS_CARDS: bool = False
-    # Pré-processamento num segundo modelo (2026-11-16): com a flag ligada, todas
-    # as chamadas JSON antes da resposta (router, datas, seguimento, reescrita da
-    # pesquisa, tema dos percursos, escolha dos cartões) vão ao modelo de
-    # CHAT_PREPROCESS_LLM_* (o Qwen3-VL-8B do deploy/vlm/amalia_vlm.sh) e a AMÁLIA
-    # (LLM_*) só escreve o texto final. Se esse servidor recusar a ligação, o
-    # mesmo pedido vai à AMÁLIA, como antes.
-    CHAT_PREPROCESS_LLM_ENABLED: bool = False
-    CHAT_PREPROCESS_LLM_BASE_URL: str = "http://127.0.0.1:8005/v1"
-    CHAT_PREPROCESS_LLM_MODEL: str = "Qwen/Qwen3-VL-8B-Instruct-FP8"
-    CHAT_PREPROCESS_LLM_API_KEY: str = ""
-    CHAT_PREPROCESS_LLM_TIMEOUT_SECONDS: float = 20.0
-    # O modelo de pré-processamento escolhe, antes da resposta, os cartões que
-    # correspondem ao pedido; a AMÁLIA só vê esses e deixa de escrever o bloco
+    # O pré-processamento (as chamadas JSON antes da resposta: leitura do pedido,
+    # listagens, autor, intenção visual, reescrita da pesquisa, escolha dos
+    # cartões, rascunho) é feito pela AMÁLIA, o mesmo modelo que escreve o texto
+    # final (LLM_*). Entre 2026-11-16 e 2026-12-05 foi feito por um segundo
+    # modelo (CHAT_PREPROCESS_LLM_*); o estado com ele está no ramo
+    # com-qwen-2026-12-05 e a passagem em docs/pre-processamento-na-amalia.md.
+    #
+    # Antes de escrever a resposta, o pré-processamento escolhe os cartões que
+    # correspondem ao pedido; o texto final só vê esses e deixa de levar o bloco
     # «[[cartões: …]]» (CHAT_MODEL_SELECTS_CARDS fica como recurso quando a
-    # escolha falha). Medido a 2026-11-16 com as 8 fichas da «Custódia de Belém»:
-    # 39/42 certos, contra 20–27/48 do bloco da AMÁLIA.
+    # escolha falha).
     CHAT_PRESELECT_CARDS: bool = False
     CHAT_PRESELECT_CARDS_TIMEOUT_SECONDS: float = 4.0
     # Quantas fichas da pesquisa o modelo de pré-processamento vê para escolher
@@ -744,8 +739,9 @@ class Settings(BaseSettings):
     # POINT_VERIFY_MIN_SCORE ou hotspot neste panorama (medido 2026-10-28: as escolhas
     # erradas eram decoração do edifício abaixo de 0,6). Sem VLM a responder, o fluxo é o de sempre.
     POINT_VERIFY_ENABLED: bool = False
-    POINT_VERIFY_BASE_URL: str = "http://127.0.0.1:8005/v1"
-    POINT_VERIFY_MODEL: str = "Qwen/Qwen3-VL-8B-Instruct-FP8"
+    # o servidor (API compatível com a da OpenAI) e o nome de um modelo de visão; sem eles não há confirmação
+    POINT_VERIFY_BASE_URL: str = ""
+    POINT_VERIFY_MODEL: str = ""
     POINT_VERIFY_API_KEY: str = ""
     POINT_VERIFY_TIMEOUT_SECONDS: float = 6.0
     POINT_VERIFY_TOP_K: int = 3

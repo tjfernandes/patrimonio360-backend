@@ -1,0 +1,181 @@
+# As flags do backend: quais podem sair (2026-12-05)
+
+O `app/core/config.py` tem 302 definições, das quais 103 são flags de ligar e desligar. Das 103, 87 nasceram
+desligadas, para se poder medir cada alteração antes de a ligar, e 69 dessas estão hoje ligadas no `.env` de
+produção. Ao todo estão ligadas 84 e desligadas 19.
+
+Esta lista classifica as 103 pelo valor em produção e pelo que o código faz com cada uma. Não foi apagada nenhuma.
+Tirar uma flag não é só mudar o valor por omissão: é apagar o `if` e o caminho que deixa de correr, e os testes
+desse caminho. A classificação foi feita flag a flag, mas sem correr o backend com cada uma tirada.
+
+| Grupo | Flags |
+|---|---|
+| Passar a comportamento fixo | 53 |
+| Ligadas, mas com o caminho substituído nas respostas com lista | 7 |
+| Sem uso no código | 7 |
+| Desligadas em produção | 13 |
+| Ligadas desde sempre | 7 |
+| Ficam como configuração | 16 |
+
+## 1. Passar a comportamento fixo (53)
+
+Ligadas em produção e a fazer o que o chat faz hoje. São as que podem deixar de ser flag: o comportamento fica
+sempre ligado e o caminho de «desligada» apaga-se.
+
+- `QUERY_LOG_COMPACT_VECTORS`
+- `CHAT_DETERMINISTIC_SMALLTALK`
+- `CHAT_TEMPLATE_RESULTS_PAGE_REPLY`
+- `CHAT_STREAM_FINAL_ANSWER`
+- `CHAT_COMPACT_ANSWER_CONTEXT`
+- `CHAT_INVENTORY_GRAMMAR_V2`
+- `CHAT_TOUR_LOCATION_ANSWERS`
+- `CHAT_SELECTED_ARTIFACT_AUTO_RELEASE`
+- `CHAT_IMPLICIT_ARTIFACT_CONTEXT`
+- `CHAT_IMPLICIT_ARTIFACT_MODEL`
+- `CHAT_TOUR_CONTEXT_LLM_WORDING`
+- `CHAT_DESCRIBE_ARTIFACT_INTENT`
+- `CHAT_PRESELECT_CARDS`
+- `CHAT_READABLE_DATES`
+- `CHAT_PRESELECT_EMPTY_IS_NONE`
+- `CHAT_NO_CARDS_ANSWER_PROMPT`
+- `CHAT_IN_TOUR_FROM_NAVIGATION`
+- `CHAT_ROOM_BEFORE_ROUTE`
+- `CHAT_STRIP_CARD_LABELS`
+- `CHAT_RETRIEVAL_QUERY_INSTRUCTION`
+- `CHAT_RETRIEVAL_LEXICAL_METADATA_FIELDS`
+- `CHAT_RETRIEVAL_KNN_PREFILTER`
+- `CHAT_REQUEST_READING`
+- `CHAT_CATALOGUE_ANALYTICS_STRICT_SUBJECT`
+- `CHAT_CATALOGUE_LISTINGS`
+- `CHAT_ENRICHED_FIELDS`
+- `CHAT_ENRICHED_SEARCH_FILTER`
+- `CHAT_AUTHOR_CARD`
+- `CHAT_AUTHOR_CARD_FOLLOW_UP`
+- `CHAT_FOCUSED_ARTIFACT_AUTHOR`
+- `CHAT_AUTHOR_PORTRAITS`
+- `CHAT_AUTHOR_ONLY_RESULTS`
+- `CHAT_AUTHOR_ANSWER_COUNTS`
+- `CHAT_AUTHOR_BEFORE_ANSWER`
+- `CHAT_UNTITLED_CARD_BY_INVENTORY`
+- `CHAT_AUTHOR_ONLY_FILL_PAGE`
+- `CHAT_TOUR_PRESENCE_ONLY_IF_ASKED`
+- `CHAT_DRAFT_THEN_REWRITE`
+- `CHAT_CARD_SUMMARIES`
+- `CHAT_CATALOGUE_ANALYTICS`
+- `CHAT_CATALOGUE_ANALYTICS_CENTURY_FIELD`
+- `CHAT_NATIONAL_TREASURES`
+- `MULTIMODAL_JOINT_IMAGE_TEXT_ENABLED`
+- `CAPTION_TEXT_UNCOVERED_MUSEUM_T2I`
+- `CAPTION_TEXT_QUERY_INSTRUCTION`
+- `CHAT_VISUAL_CARD_FACTS`
+- `CHAT_VISUAL_INTENT_MODEL`
+- `CHAT_VISUAL_ANSWER_RULE`
+- `CHAT_LAY_VOCABULARY_EXPANSION`
+- `CHAT_IMAGE_THUMBNAILS`
+- `TOUR_OBJECT_TARGETS_ENABLED`
+- `CHAT_ROUTE_PLANNING`
+- `ROUTE_THEME_STRICT_TIME_MENTION`
+
+Cinco delas dependem de dados que só alguns museus têm, e já se desligam sozinhas onde os dados faltam:
+`CHAT_ENRICHED_FIELDS` e `CHAT_ENRICHED_SEARCH_FILTER` (só o MNAA tem o índice de enriquecimento),
+`CHAT_NATIONAL_TREASURES` e `TOUR_OBJECT_TARGETS_ENABLED` (ficheiros de `poi_tours/`), `CHAT_AUTHOR_PORTRAITS`
+(ficheiro dos retratos). `CHAT_ROUTE_PLANNING` é a funcionalidade dos percursos inteira.
+
+## 2. Ligadas, mas com o caminho substituído nas respostas com lista (7)
+
+Estão ligadas, mas desde o rascunho (`CHAT_DRAFT_THEN_REWRITE`) e das frases nos cartões (`CHAT_CARD_SUMMARIES`)
+o que fazem já não corre numa resposta com dois ou mais cartões. Continuam a valer nas outras: um só cartão,
+tesouros nacionais, semelhança com uma peça, e quando o rascunho falha. Podem ficar fixas como as do grupo 1; o
+que se pode apagar delas é uma limpeza à parte, com medição.
+
+| Flag | Por omissão | Em produção | Nota |
+|---|---|---|---|
+| `CHAT_MODEL_SELECTS_CARDS` | desligada | ligada | A AMÁLIA escolhe os cartões ao escrever («[[cartões: …]]»); hoje só entra quando a escolha antes da resposta falha. |
+| `CHAT_AUTHOR_ONLY_NEW_ANSWER` | desligada | ligada | Segunda escrita da resposta quando os cartões passam a ser só do autor; só corre quando o autor não se decide antes da resposta. |
+| `CHAT_ANSWER_ALL_CARDS` | desligada | ligada | O texto fala de todos os cartões. |
+| `CHAT_ANSWER_LIST_PLAN` | desligada | ligada | A lista decidida no prompt e refeita depois. |
+| `CHAT_MISSING_CARDS_IN_LIST` | desligada | ligada | Os cartões que o texto não disse entram na lista. |
+| `CHAT_ANSWER_BOLD_NAMES` | desligada | ligada | O nome das peças a negrito. |
+| `CHAT_STREAM_COMMITTED_LIST` | desligada | ligada | O streaming só envia o que fica na resposta. |
+
+## 3. Sem uso no código (7)
+
+Só existem no `config.py` (e no `.env.example`): nenhum código as lê. Podem apagar-se já.
+
+- `CHAT_ENABLE_EFFICIENCY_GUARDS`
+- `CHAT_ENABLE_STRUCTURED_QUERY_PLANNING`
+- `LOG_JSON`
+- `LOG_JSON_PRETTY`
+- `LOG_CHAT_MESSAGES`
+- `LOG_CHAT_STATE_HISTORY`
+- `DEBUG_EMBEDDINGS`
+
+No `.env` de produção há ainda uma chave que o backend deixou de conhecer: `CHAT_PREPROCESS_LLM_ENABLED`.
+
+## 4. Desligadas em produção (13)
+
+Experiências que não ficaram, ou interruptores que nunca foi preciso ligar. Apagar cada uma é apagar código que
+hoje não corre. É uma decisão por flag: algumas guardam um recuo que pode voltar a fazer falta.
+
+| Flag | Por omissão | Em produção | Nota |
+|---|---|---|---|
+| `CHAT_BOUNDED_GPU_EXECUTION` | desligada | desligada | Limite de trabalhos em simultâneo na GPU. |
+| `CHAT_SERIALIZE_CONVERSATIONS` | desligada | desligada | Um pedido de cada vez por conversa. |
+| `CHAT_COLLAPSE_SET_DUPLICATES` | desligada | desligada | Fichas iguais do mesmo conjunto num só cartão; o frontend passou a juntá-las ele próprio. |
+| `CHAT_CARD_SUMMARIES_REWRITE_OPENING` | desligada | desligada | A AMÁLIA a reescrever a abertura: mediu pior (docs/frases-nos-cartoes.md). |
+| `CHAT_CATALOGUE_ANALYTICS_LLM_WORDING` | desligada | desligada | A analítica redigida pelo modelo em vez do texto por regras. |
+| `CHAT_ROUTER_COMPACT_SCHEMA` | desligada | desligada | Esquema curto do router por LLM, que já não corre (o router é por regras). |
+| `USE_OPENROUTER_BGE_M3` | desligada | desligada | Embeddings bge-m3 por API externa, em vez dos locais. |
+| `CHAT_PREWARM_INCLUDE_MULTIVIEW_WORKER` | desligada | desligada | Aquecer o processo das vistas 3D no arranque. |
+| `CHAT_RETRIEVAL_EMBEDDING_ONLY` | desligada | desligada | Pesquisa só por embeddings, sem a parte por palavras. |
+| `CHAT_INCLUDE_ORIGIN_HISTORY_IN_LLM_CONTEXT` | ligada | desligada | O historial da peça no contexto da resposta; é a única ligada por omissão e desligada em produção. |
+| `MULTIMODAL_DEBUG` | desligada | desligada | Mais detalhe no registo da pesquisa por imagem. |
+| `CHAT_ENABLE_RERANKING` | desligada | desligada | Reordenação com o Qwen3-Reranker; o modelo nem está descarregado. |
+| `CHAT_ENABLE_VL_RERANKING` | desligada | desligada | Reordenação visual com o Qwen3-VL-Reranker. |
+
+## 5. Ligadas desde sempre (7)
+
+Ligadas por omissão e em produção: desligá-las tira uma parte central do chat. Podem ficar fixas.
+
+| Flag | Por omissão | Em produção | Nota |
+|---|---|---|---|
+| `CHAT_ENABLE_RAG` | ligada | ligada | Desligada, o chat responde sem pesquisar. |
+| `CHAT_ENABLE_LLM_LEXICAL_QUERY` | ligada | ligada | A reescrita da pesquisa pelo modelo. |
+| `CHAT_USE_QUERY_EMBEDDINGS` | ligada | ligada | A pesquisa por embeddings. |
+| `MULTIMODAL_USE_MSEARCH` | ligada | ligada | Os ramos da pesquisa visual num só pedido ao OpenSearch. |
+| `MULTIVIEW_RENDER_ENSURE_TOP` | ligada | ligada | A vista de cima nas vistas 3D. |
+| `TOUR_TARGETS_CLOSEST_VIEW` | ligada | ligada | «Ver na tour» aponta para a vista mais próxima. |
+| `ROUTE_THEME_LLM` | ligada | ligada | O tema dos percursos lido pelo modelo. |
+
+## 6. Ficam como configuração (16)
+
+Dependem da máquina, de um serviço ou de se querer mais ou menos registo. Não são funcionalidades do chat.
+
+| Flag | Por omissão | Em produção | Nota |
+|---|---|---|---|
+| `BACKEND_LOG_ENABLED` | ligada | ligada |  |
+| `BACKEND_ACCESS_LOG_ENABLED` | ligada | ligada |  |
+| `BACKEND_LOG_HEALTHCHECKS` | desligada | desligada |  |
+| `BACKEND_RAG_DEBUG_ENABLED` | ligada | ligada |  |
+| `BACKEND_RAG_DEBUG_LLM_IO` | desligada | ligada | O prompt e a resposta de cada passo no registo: é o que o `deploy/amalia_logs.sh` mostra, e de onde saem os pedidos reais das medições. |
+| `OPENSEARCH_VERIFY_CERTS` | desligada | desligada | Depende do servidor. |
+| `OPENSEARCH_SSL_SHOW_WARN` | desligada | desligada | Depende do servidor. |
+| `EMBEDDING_PREFER_BF16` | ligada | ligada |  |
+| `CHAT_PREWARM_ON_STARTUP` | desligada | ligada |  |
+| `CHAT_PREWARM_INCLUDE_MULTIMODAL` | ligada | ligada |  |
+| `MULTIVIEW_SAVE_LAST_VIEWS` | ligada | ligada |  |
+| `QUERY_LOG_ENABLED` | ligada | ligada |  |
+| `POINT_AND_ASK_ENABLED` | desligada | ligada | Precisa do SAM 3 na GPU. |
+| `POINT_VERIFY_ENABLED` | desligada | ligada | Precisa de um modelo de visão; desligada desde 2026-12-05. |
+| `SPEECH_STT_ENABLED` | desligada | ligada | Precisa do modelo de ditado. |
+| `RERANKER_PREFER_BF16` | ligada | ligada |  |
+
+## Por onde começar
+
+1. O grupo 3 (sem risco) e a chave a mais no `.env`.
+2. O grupo 1, por famílias que se testam juntas: a ficha do autor, a analítica e as listagens, a pesquisa, a peça
+   implícita e o sítio da visita, a resposta e os cartões. Cada família é um PR, com os testes dessa família a
+   deixarem de ligar a flag.
+3. O grupo 4, flag a flag, depois de decidires quais são recuos que queres guardar.
+
+O `.env` de produção fica mais curto na mesma medida: hoje tem 209 chaves.
