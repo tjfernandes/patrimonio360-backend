@@ -26,6 +26,11 @@ desse caminho. A classificação foi feita flag a flag, mas sem correr o backend
   comportamento desligado. Como a pergunta das listagens passou a fazer-se em todas as pesquisas, os modelos falsos
   dos testes da pesquisa respondem-lhe à parte (`not_a_listing`, em `tests/test_tour_location.py`).
 
+- **Pesquisa** (3): `CHAT_RETRIEVAL_QUERY_INSTRUCTION`, `CHAT_RETRIEVAL_LEXICAL_METADATA_FIELDS` e
+  `CHAT_RETRIEVAL_KNN_PREFILTER` passaram a comportamento fixo: a pergunta embebe-se sempre como pergunta, o ramo
+  lexical procura sempre no autor, na categoria, no material e no centro de fabrico, e os filtros vão sempre dentro
+  do kNN. Os embedders bge-m3, que não têm instrução de pergunta, embebem-na como documento.
+
 As contagens e as listas abaixo são as de 2026-12-05, antes destas saídas.
 
 ## 1. Passar a comportamento fixo (53)

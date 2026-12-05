@@ -318,7 +318,7 @@ class QwenTextEmbedder:
         return self.embed_documents([cleaned])[0]
 
     def embed_query(self, text: str) -> list[float]:
-        """A pergunta com a instrução «query» do modelo (CHAT_RETRIEVAL_QUERY_INSTRUCTION).
+        """A pergunta com a instrução «query» do modelo (a pesquisa de texto do chat).
         Os documentos do índice ficam como foram embebidos, sem instrução.
         Sem essa instrução no modelo carregado, embebe-se como documento.
         Três redações próprias da instrução foram medidas a 2026-11-17 e nenhuma
@@ -419,6 +419,11 @@ class BGEM3TextEmbedder:
             raise EmbeddingProviderError("Cannot generate embedding for empty text.")
         return self.embed_documents([cleaned])[0]
 
+    def embed_query(self, text: str) -> list[float]:
+        """A pesquisa de texto do chat embebe a pergunta como pergunta; este modelo não tem
+        instrução própria para isso, e a pergunta embebe-se como um documento."""
+        return self.embed_document(text)
+
 
 class OpenRouterBGETextEmbedder:
     def __init__(
@@ -479,6 +484,11 @@ class OpenRouterBGETextEmbedder:
         if not cleaned:
             raise EmbeddingProviderError("Cannot generate embedding for empty text.")
         return self.embed_documents([cleaned])[0]
+
+    def embed_query(self, text: str) -> list[float]:
+        """A pesquisa de texto do chat embebe a pergunta como pergunta; este modelo não tem
+        instrução própria para isso, e a pergunta embebe-se como um documento."""
+        return self.embed_document(text)
 
 
 class QwenMultimodalImageEmbedder:

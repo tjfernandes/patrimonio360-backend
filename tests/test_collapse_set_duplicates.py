@@ -165,7 +165,7 @@ class _Gateway:
 
 
 class _Embedder:
-    async def embed_text(self, text):
+    async def embed_text(self, text, **_kwargs):
         return [0.1, 0.2]
 
 
