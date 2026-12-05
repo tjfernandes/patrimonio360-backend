@@ -537,7 +537,7 @@ _VISUAL_ALL_CARDS_PT = "fala de todas, uma a uma e pela ordem em que vêm, uma l
 _VISUAL_UP_TO_THREE_EN = "highlight up to three by title; for each one say"
 _VISUAL_ALL_CARDS_EN = "go through all of them, one by one and in the order given, one line per object with its title and a single short sentence; for each one say"
 
-# O modelo escolhe os cartões (CHAT_MODEL_SELECTS_CARDS): a frase «os restantes
+# O modelo escolhe os cartões: a frase «os restantes
 # cartões ficam visíveis» deixa de ser verdade — só ficam os que ele indicar.
 _VISIBLE_CARDS_SENTENCE_PT = (
     "Os restantes cartões ficam visíveis na interface, por isso nunca digas que encontraste menos peças do que "
@@ -581,7 +581,7 @@ _VISUAL_ANSWER_RULE_EN = (
     "for each one say what its own card shows: what it is, what it is made of, its colours and what can be seen in "
     "it. Each object has its own card: a material, colour or motif in one card does not apply to the other objects."
 )
-# Pesquisa sem cartões (CHAT_NO_CARDS_ANSWER_PROMPT): substitui as instruções de
+# Pesquisa sem cartões: substitui as instruções de
 # pesquisa, que pedem para destacar peças que não existem. Terceira redação,
 # medida a 2026-11-16 na AMÁLIA (10 perguntas × 5 por língua, temperatura 0,4):
 #   PT: títulos inventados 0/50; afirma que o museu tem o que não encontrou 2/20
@@ -640,7 +640,7 @@ _NATIONAL_TREASURE_RULE_EN = (
 )
 
 
-# Escolha dos cartões antes da resposta (CHAT_PRESELECT_CARDS), pelo modelo de
+# Escolha dos cartões antes da resposta, pelo modelo de
 # pré-processamento. Redação medida a 2026-11-16; uma variante que pedia
 # primeiro a «pista» distintiva baixou o Qwen de 39/42 para 17/42.
 # A escolha dos cartões, na forma que a AMÁLIA lê melhor (docs/pre-processamento-na-amalia.md): a instrução na
@@ -849,7 +849,6 @@ def build_final_answer_prompt_v2(
     input_modality: str = "text",
     select_cards: bool = False,
     national_treasures: bool = False,
-    no_cards_instruction: bool = False,
     visual_answer_rule: bool = False,
     all_cards: bool = True,
 ) -> str:
@@ -860,13 +859,14 @@ def build_final_answer_prompt_v2(
     JSON) que o modelo depois tinha de «não mencionar». Selecionado apenas
     com CHAT_COMPACT_ANSWER_CONTEXT; o prompt histórico fica intacto.
 
-    `select_cards` (CHAT_MODEL_SELECTS_CARDS): só os cartões que o modelo
-    indicar no bloco final ficam visíveis, e o pedido do bloco fecha o prompt.
+    `select_cards`: só os cartões que o modelo indicar no bloco final ficam
+    visíveis, e o pedido do bloco fecha o prompt.
 
-    `no_cards_instruction` (CHAT_NO_CARDS_ANSWER_PROMPT): numa pesquisa de texto
-    sem nenhum cartão, o prompt fica reduzido à identidade, à instrução de «não
-    encontrei» e à pergunta. Com qualquer contexto (cartões, nota dos Tesouros
-    Nacionais, apresentação do museu) ou noutro tipo de resposta, nada muda.
+    Numa pesquisa de texto sem nenhum cartão, o prompt fica reduzido à
+    identidade, à instrução de «não encontrei» e à pergunta. Com qualquer
+    contexto (cartões, nota dos Tesouros Nacionais, apresentação do museu) ou
+    noutro tipo de resposta (conversa, peça selecionada, imagem, modelo 3D),
+    fica o prompt inteiro.
     """
     resolved_language = _normalize_language(language)
     en = resolved_language == "en"
@@ -887,7 +887,7 @@ def build_final_answer_prompt_v2(
     else:
         kind = "search" if en else "pesquisa"
 
-    if no_cards_instruction and not (retrieval_context or "").strip() and kind == ("search" if en else "pesquisa"):
+    if not (retrieval_context or "").strip() and kind == ("search" if en else "pesquisa"):
         parts = template.format(museum_name=name).split("\n")[:2]  # identidade; língua e tom
         parts.append(_NO_CARDS_EN if en else _NO_CARDS_PT)
         parts.append(("QUESTION: " if en else "PERGUNTA: ") + (user_message or "").strip())

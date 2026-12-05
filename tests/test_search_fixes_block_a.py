@@ -1,13 +1,13 @@
 """Correção da pesquisa do chat, Bloco A (docs/plano-correcao-pesquisa-mnaa.md).
 
-Uma flag por correção, todas desligadas por omissão:
+As que ainda são flag estão desligadas por omissão:
 
-- F1  CHAT_PRESELECT_EMPTY_IS_NONE: a lista vazia do pré-processamento vale (zero cartões).
-- F2  CHAT_NO_CARDS_ANSWER_PROMPT: instrução própria para a pesquisa sem cartões.
+- F1  a lista vazia do pré-processamento vale: zero cartões (já sem flag).
+- F2  instrução própria para a pesquisa sem cartões (já sem flag).
 - F3  CHAT_IN_TOUR_FROM_NAVIGATION: «Na visita virtual: sim» pelos alvos de navegação.
 - F7  alias «jeronimo» retirado (dado, sem flag).
 - F9  o nome completo de uma sala ganha à regra dos percursos (já sem flag).
-- F11 CHAT_STRIP_CARD_LABELS: rótulos dos cartões fora da resposta.
+- F11 rótulos dos cartões fora da resposta (já sem flag).
 - F12 ROUTE_THEME_STRICT_TIME_MENTION: séculos do LLM do tema só com menção de época.
 
     python -m unittest tests.test_search_fixes_block_a
@@ -30,10 +30,7 @@ from tests import test_route_planning as route_tests
 from tests.test_tour_location import _Base, not_a_listing
 
 MNAZ_POI = cards_tests.TestEndToEnd.POI_BY_MUSEUM
-FLAGS = (
-    "CHAT_PRESELECT_EMPTY_IS_NONE", "CHAT_NO_CARDS_ANSWER_PROMPT", "CHAT_IN_TOUR_FROM_NAVIGATION",
-    "CHAT_STRIP_CARD_LABELS", "ROUTE_THEME_STRICT_TIME_MENTION",
-)
+FLAGS = ("CHAT_IN_TOUR_FROM_NAVIGATION", "ROUTE_THEME_STRICT_TIME_MENTION")
 
 
 class _PreLLM:
@@ -69,7 +66,7 @@ class _SearchBase(_Base):
 
     def _search_service(self, llm, pre, **flags) -> ChatService:
         values = dict(
-            CHAT_MODEL_SELECTS_CARDS=True, CHAT_PRESELECT_CARDS=True, CHAT_COMPACT_ANSWER_CONTEXT=True,
+            CHAT_COMPACT_ANSWER_CONTEXT=True,
             CHAT_ROUTER_MODE="deterministic", CHAT_STREAM_FINAL_ANSWER=False, CHAT_RETRIEVAL_RESULTS_PAGE_SIZE=8,
         )
         values.update(flags)
@@ -94,7 +91,7 @@ class TestEmptyPreselection(_SearchBase):
 
     def test_empty_list_shows_no_cards(self) -> None:
         llm, pre = cards_tests._FinalLLM("Não encontrei quadros do Picasso neste museu."), _PreLLM({"cartoes": []})
-        service = self._search_service(llm, pre, CHAT_PRESELECT_EMPTY_IS_NONE=True)
+        service = self._search_service(llm, pre)
         response = self._ask(service, "mostra-me quadros do picasso", conversation_id="vazio")
         self.assertEqual(response.artifact_results, [])
         self.assertEqual(response.image_matches, [])
@@ -102,9 +99,11 @@ class TestEmptyPreselection(_SearchBase):
         self.assertEqual(response.results_total, 0)
         self.assertFalse(response.results_has_more)
         self.assertEqual(response.reply, "Não encontrei quadros do Picasso neste museu.")
-        # a AMÁLIA não vê nenhuma ficha (nem as da pesquisa) e não lhe pedem o bloco
+        # a AMÁLIA não vê nenhuma ficha (nem as da pesquisa), não lhe pedem o bloco e recebe a instrução de «não encontrei»
         prompt = llm.prompts[0]
-        self.assertTrue(prompt.endswith("CARTÕES CONFIRMADOS:" + chr(10) + "(nenhum)"))
+        self.assertIn("A pesquisa não devolveu nenhuma peça que corresponda a este pedido.", prompt)
+        self.assertTrue(prompt.endswith("PERGUNTA: mostra-me quadros do picasso"))
+        self.assertNotIn("CARTÕES CONFIRMADOS", prompt)
         self.assertNotIn("[doc_2]", prompt)
         self.assertNotIn("Martírio", prompt)
         self.assertNotIn("ctx", prompt.split("PERGUNTA:")[-1])
@@ -121,23 +120,15 @@ class TestEmptyPreselection(_SearchBase):
         for reply in ({"cartoes": ["doc_99"]}, {"cartoes": ["nenhum"]}, {"cartoes": None}, {"outra": 1}):
             with self.subTest(reply=reply):
                 llm = cards_tests._FinalLLM("Encontrei a peça MNAz 1690 Az.\n\n[[cartões: doc_5]]")
-                service = self._search_service(llm, _PreLLM(reply), CHAT_PRESELECT_EMPTY_IS_NONE=True)
+                service = self._search_service(llm, _PreLLM(reply))
                 response = self._ask(service, "encontra cenas da vida de cristo")
                 self.assertIn("[[cartões: nenhum]]", llm.prompts[0])
                 self.assertEqual([a.artifact_id for a in response.artifact_results], ["d5"])
                 self.assertEqual(service.query_logger.events[-1]["card_selection"]["rule"], "cited")
 
-    def test_flag_off_keeps_the_eight_cards(self) -> None:
-        llm, pre = cards_tests._FinalLLM("Não encontrei."), _PreLLM({"cartoes": []})
-        service = self._search_service(llm, pre)
-        response = self._ask(service, "mostra-me quadros do picasso")
-        self.assertEqual(len(response.artifact_results), 8)
-        self.assertIn("[doc_8]", llm.prompts[0])
-        self.assertEqual(response.results_total, 20)
-
-    def test_a_real_choice_is_unchanged_by_the_flag(self) -> None:
+    def test_a_real_choice_stays(self) -> None:
         llm, pre = cards_tests._FinalLLM("É a Fuga para o Egipto."), _PreLLM({"cartoes": ["doc_5"]})
-        service = self._search_service(llm, pre, CHAT_PRESELECT_EMPTY_IS_NONE=True)
+        service = self._search_service(llm, pre)
         response = self._ask(service, "mostra-me a fuga para o egipto")
         self.assertEqual([a.artifact_id for a in response.artifact_results], ["d5"])
         self.assertEqual(service.query_logger.events[-1]["card_selection"]["rule"], "preselect")
@@ -150,7 +141,7 @@ class TestNoCardsPrompt(_SearchBase):
                 filters_state={}, user_message="Há azulejos?", rewritten_query="Há azulejos?", national_treasures=True)
 
     def test_search_without_cards_gets_the_short_instruction(self) -> None:
-        prompt = build_final_answer_prompt_v2(**self.BASE, retrieval_context="", language="pt", no_cards_instruction=True)
+        prompt = build_final_answer_prompt_v2(**self.BASE, retrieval_context="", language="pt")
         lines = prompt.split("\n")
         self.assertEqual(lines[0], "És a Amália, guia virtual de uma visita 360° ao museu Museu Nacional de Arte Antiga.")
         self.assertEqual(lines[1], "Responde em português europeu, com frases curtas e tom cordial.")
@@ -162,17 +153,17 @@ class TestNoCardsPrompt(_SearchBase):
 
     def test_interpreted_request_is_kept(self) -> None:
         args = dict(self.BASE, user_message="E do Picasso?", rewritten_query="Quadros do Picasso")
-        prompt = build_final_answer_prompt_v2(**args, retrieval_context=" ", language="pt", no_cards_instruction=True)
+        prompt = build_final_answer_prompt_v2(**args, retrieval_context=" ", language="pt")
         self.assertTrue(prompt.endswith("PERGUNTA: E do Picasso?\nPEDIDO INTERPRETADO: Quadros do Picasso"))
 
     def test_english(self) -> None:
-        prompt = build_final_answer_prompt_v2(**self.BASE, retrieval_context="", language="en", no_cards_instruction=True)
+        prompt = build_final_answer_prompt_v2(**self.BASE, retrieval_context="", language="en")
         self.assertIn("Answer in English", prompt)
         self.assertIn("The search returned no object that matches this request.", prompt)
         self.assertTrue(prompt.endswith("QUESTION: Há azulejos?"))
         self.assertNotIn("CONFIRMED CARDS", prompt)
 
-    def test_nothing_changes_with_context_or_another_kind_of_answer(self) -> None:
+    def test_the_whole_prompt_stays_with_context_or_another_kind_of_answer(self) -> None:
         cases = [
             dict(retrieval_context="[doc_1] Título: Painel | Inventário: 1"),          # há cartões
             dict(retrieval_context="Lista dos Tesouros Nacionais: 18 peças."),          # nota sem cartões
@@ -184,19 +175,14 @@ class TestNoCardsPrompt(_SearchBase):
             with self.subTest(case=case):
                 args = dict(self.BASE, language="pt")
                 args.update(case)
-                self.assertEqual(
-                    build_final_answer_prompt_v2(**args, no_cards_instruction=True),
-                    build_final_answer_prompt_v2(**args),
-                )
-
-    def test_flag_off_keeps_the_search_prompt(self) -> None:
-        prompt = build_final_answer_prompt_v2(**self.BASE, retrieval_context="", language="pt")
-        self.assertIn("CARTÕES CONFIRMADOS:\n(nenhum)", prompt)
-        self.assertNotIn("A pesquisa não devolveu nenhuma peça", prompt)
+                prompt = build_final_answer_prompt_v2(**args)
+                self.assertNotIn("A pesquisa não devolveu nenhuma peça", prompt)
+                self.assertIn("TIPO DE RESPOSTA", prompt)
+                self.assertIn("CARTÕES CONFIRMADOS:", prompt)
 
     def test_end_to_end_with_the_empty_preselection(self) -> None:
         llm, pre = cards_tests._FinalLLM("Não encontrei isso no acervo."), _PreLLM({"cartoes": []})
-        service = self._search_service(llm, pre, CHAT_PRESELECT_EMPTY_IS_NONE=True, CHAT_NO_CARDS_ANSWER_PROMPT=True)
+        service = self._search_service(llm, pre)
         self._ask(service, "quem ganhou o jogo do benfica?")
         self.assertIn("A pesquisa não devolveu nenhuma peça que corresponda a este pedido.", llm.prompts[0])
         self.assertNotIn("CARTÕES CONFIRMADOS", llm.prompts[0])
@@ -204,7 +190,7 @@ class TestNoCardsPrompt(_SearchBase):
 
     def test_end_to_end_cards_keep_the_search_prompt(self) -> None:
         llm, pre = cards_tests._FinalLLM("É a Fuga para o Egipto."), _PreLLM({"cartoes": ["doc_5"]})
-        service = self._search_service(llm, pre, CHAT_PRESELECT_EMPTY_IS_NONE=True, CHAT_NO_CARDS_ANSWER_PROMPT=True)
+        service = self._search_service(llm, pre)
         self._ask(service, "mostra-me a fuga para o egipto")
         self.assertIn("CARTÕES CONFIRMADOS:", llm.prompts[0])
         self.assertNotIn("A pesquisa não devolveu nenhuma peça", llm.prompts[0])
@@ -373,11 +359,9 @@ class TestStripCardLabels(_Base):
         ):
             self.assertEqual(self.strip(text), text)
 
-    def test_sanitizer_uses_it_only_with_the_flag(self) -> None:
+    def test_the_sanitizer_uses_it(self) -> None:
         text = "Encontrei «São Jerónimo» (Tesouro Nacional: sim)."
-        on = self._service(self._settings(CHAT_STRIP_CARD_LABELS=True))
-        self.assertEqual(on._sanitize_assistant_reply(text, docs=[], language="pt"), "Encontrei «São Jerónimo».")
-        self.assertEqual(self._service()._sanitize_assistant_reply(text, docs=[], language="pt"), text)
+        self.assertEqual(self._service()._sanitize_assistant_reply(text, docs=[], language="pt"), "Encontrei «São Jerónimo».")
 
 
 class TestStrictTimeMention(_Base):

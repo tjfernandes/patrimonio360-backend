@@ -66,7 +66,6 @@ class _Flow(_Base):
 
     def _flow(self, pre: _Pre, text: str = WROTE, **settings):
         base = dict(
-            CHAT_MODEL_SELECTS_CARDS=True, CHAT_PRESELECT_CARDS=True,
             CHAT_COMPACT_ANSWER_CONTEXT=True, CHAT_ROUTER_MODE="deterministic", CHAT_STREAM_FINAL_ANSWER=True,
             CHAT_RETRIEVAL_RESULTS_PAGE_SIZE=8,
         )

@@ -1,4 +1,4 @@
-"""Escolha dos cartões antes da resposta (CHAT_PRESELECT_CARDS): o
+"""Escolha dos cartões antes da resposta: o
 pré-processamento diz que cartões correspondem ao pedido, o texto final só vê
 esses e deixa de levar o bloco «[[cartões: …]]».
 
@@ -42,9 +42,9 @@ class _PreLLM:
 class TestPreselectCards(_Base):
     POI_BY_MUSEUM = TestEndToEnd.POI_BY_MUSEUM
 
-    def _search_service(self, llm, pre, *, preselect: bool = True) -> ChatService:
+    def _search_service(self, llm, pre) -> ChatService:
         settings = self._settings(
-            CHAT_MODEL_SELECTS_CARDS=True, CHAT_PRESELECT_CARDS=preselect, CHAT_COMPACT_ANSWER_CONTEXT=True,
+            CHAT_COMPACT_ANSWER_CONTEXT=True,
             CHAT_ROUTER_MODE="deterministic", CHAT_STREAM_FINAL_ANSWER=False, CHAT_RETRIEVAL_RESULTS_PAGE_SIZE=8,
         )
         service = self._service(settings, llm=llm)
@@ -122,7 +122,8 @@ class TestPreselectCards(_Base):
         self.assertNotIn("[[cartões", llm.prompts[0])
 
     def test_no_usable_choice_falls_back_to_the_block(self) -> None:
-        for reply in ({"cartoes": []}, {"cartoes": ["doc_99"]}, {"outra": 1}, RuntimeError("em baixo")):
+        # a lista vazia não é falha: é «nenhum corresponde» (tests/test_search_fixes_block_a.py)
+        for reply in ({"cartoes": ["doc_99"]}, {"outra": 1}, RuntimeError("em baixo")):
             with self.subTest(reply=reply):
                 llm = _FinalLLM("Encontrei a peça MNAz 1690 Az.\n\n[[cartões: doc_5]]")
                 service = self._search_service(llm, _PreLLM(reply))
@@ -130,12 +131,6 @@ class TestPreselectCards(_Base):
                 self.assertIn("[[cartões: nenhum]]", llm.prompts[0])
                 self.assertEqual([a.artifact_id for a in response.artifact_results], ["d5"])
                 self.assertEqual(service.query_logger.events[-1]["card_selection"]["rule"], "cited")
-
-    def test_flag_off_never_calls_the_preprocess_model(self) -> None:
-        llm, pre = _FinalLLM("Texto.\n\n[[cartões: doc_1]]"), _PreLLM({"cartoes": ["doc_5"]})
-        response = self._ask(self._search_service(llm, pre, preselect=False), "encontra cenas da vida de cristo")
-        self.assertEqual(pre.prompts, [])
-        self.assertEqual([a.artifact_id for a in response.artifact_results], ["d1"])
 
 
 class TestPreprocessService(_Base):

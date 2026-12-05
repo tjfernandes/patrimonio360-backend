@@ -261,7 +261,8 @@ class TestCards(unittest.TestCase):
     def test_prompt_rule_only_with_the_flag(self) -> None:
         def prompt(flag):
             return build_final_answer_prompt_v2(museum_name="MNAA", intent="search", mode="rag", rolling_summary="", filters_state={},
-                                                user_message="x", rewritten_query="x", retrieval_context="", national_treasures=flag)
+                                                user_message="x", rewritten_query="x", retrieval_context="[doc_1] Título: Painel | Inventário: 1",
+                                                national_treasures=flag)
         self.assertIn("Só dizes que uma peça é Tesouro Nacional se o cartão indicar «Tesouro Nacional: sim»", prompt(True))
         self.assertNotIn("Tesouro Nacional", prompt(False))
 

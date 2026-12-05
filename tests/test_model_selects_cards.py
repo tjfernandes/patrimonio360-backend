@@ -1,7 +1,8 @@
-"""O modelo escolhe os cartões (CHAT_MODEL_SELECTS_CARDS): bloco final
+"""O modelo escolhe os cartões ao escrever: bloco final
 «[[cartões: doc_N, …]]» retirado do texto e dos tokens, cartões reduzidos aos
 que ele usou (pela ordem dele) e, num pedido por nome ou n.º, só as peças que
-correspondem.
+correspondem. É o caminho que fica quando a escolha antes da resposta falha
+(tests/test_card_preselection.py).
 
     python -m unittest tests.test_model_selects_cards
 """
@@ -241,6 +242,15 @@ class _SearchGateway(_Gateway):
         ]
 
 
+class _NoPreselection:
+    """O pré-processamento em baixo: a escolha dos cartões antes da resposta falha e é a AMÁLIA a escolher."""
+
+    async def generate(self, *, message, **_kwargs):
+        if not_a_listing(message) is not None:
+            return not_a_listing(message)
+        raise RuntimeError("pré-processamento em baixo")
+
+
 class _FinalLLM:
     """A resposta final, por generate ou generate_stream; guarda os prompts."""
 
@@ -266,12 +276,13 @@ class TestEndToEnd(_Base):
         {"overlayId": "ov-1690", "panoramaKey": "pan_b", "inventoryIds": ["MNAz 1690 Az"], "location": "Sala B", "title": "Fuga"},
     ]}
 
-    def _search_service(self, llm, *, select: bool = True, total: int = 20, stream: bool = False) -> ChatService:
+    def _search_service(self, llm, *, total: int = 20, stream: bool = False) -> ChatService:
         settings = self._settings(
-            CHAT_MODEL_SELECTS_CARDS=select, CHAT_COMPACT_ANSWER_CONTEXT=True, CHAT_ROUTER_MODE="deterministic",
+            CHAT_COMPACT_ANSWER_CONTEXT=True, CHAT_ROUTER_MODE="deterministic",
             CHAT_STREAM_FINAL_ANSWER=stream, CHAT_RETRIEVAL_RESULTS_PAGE_SIZE=8,
         )
         service = self._service(settings, llm=llm)
+        service.preprocess_llm_service = _NoPreselection()
         service.opensearch_gateway = _SearchGateway()
 
         async def _retrieve_context(**_kwargs):
@@ -317,14 +328,6 @@ class TestEndToEnd(_Base):
         self.assertEqual(len(response.artifact_results), 8)
         self.assertEqual(len(response.navigation_targets), 2)
         self.assertEqual(service.query_logger.events[-1]["card_selection"]["rule"], "unchanged")
-
-    def test_flag_off_keeps_old_prompt_and_cards(self) -> None:
-        llm = _FinalLLM("Encontrei várias peças.")
-        service = self._search_service(llm, select=False)
-        response = self._ask(service, "encontra a fuga para o egito")
-        self.assertEqual(len(response.artifact_results), 8)
-        self.assertNotIn("[[cartões", llm.prompts[0])
-        self.assertNotIn("card_selection", service.query_logger.events[-1])
 
     def test_streaming_hides_the_block(self) -> None:
         events: list[dict] = []
