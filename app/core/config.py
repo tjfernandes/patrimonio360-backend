@@ -23,7 +23,6 @@ class Settings(BaseSettings):
     RETRIEVAL_PROFILE_PATH: str = ""
     CHAT_BOUNDED_GPU_EXECUTION: bool = False
     CHAT_SERIALIZE_CONVERSATIONS: bool = False
-    QUERY_LOG_COMPACT_VECTORS: bool = False
     # Quick wins pós-submissão (branch feature/post-submission-quick-wins).
     # Os que ainda são flag; desligados reproduzem o comportamento do estudo.
     # (A saudação sem LLM, o «ver mais» por template e a gramática dos números
@@ -279,7 +278,6 @@ class Settings(BaseSettings):
     # Ramo conjunto imagem+texto (imagem carregada + texto do utilizador num
     # ÚNICO embedding Qwen3-VL contra visual_embedding). Só corre quando a
     # mensagem tem imagem E texto não vazio; nunca substitui os ramos atuais.
-    MULTIMODAL_JOINT_IMAGE_TEXT_ENABLED: bool = False
     MULTIMODAL_JOINT_IMAGE_TEXT_TOP_K: int = 30
     MULTIMODAL_JOINT_IMAGE_TEXT_WEIGHT: float = 1.0
     # Posição do rerank VL na rota de imagem:
@@ -306,16 +304,13 @@ class Settings(BaseSettings):
     # do benchmark e os dos museus legendados depois, como p360_legendas_mnaa_caption8b).
     # Nem todos os museus têm legendas (a 2026-11-19 falta o CMAG; o MNAA foi
     # legendado nesse dia). Em replace, um museu sem legendas ficava sem ramo visual
-    # nenhum: lista vazia não é falha, e o texto→imagem não corria. Com esta
-    # flag, um museu sem nenhuma legenda no índice salta o ramo das legendas e
+    # nenhum: lista vazia não é falha, e o texto→imagem não corria. Por isso
+    # um museu sem nenhuma legenda no índice salta o ramo das legendas e
     # usa o texto→imagem, como antes da experiência. Um museu com legendas que
     # devolva zero resultados fica como estava (baseline).
-    CAPTION_TEXT_UNCOVERED_MUSEUM_T2I: bool = False
     # A pergunta escrita é embebida com a instrução «query» do Qwen3-Embedding
-    # antes de ir às legendas, como acontece sempre no ramo das fichas.
-    # Desligada, vai sem instrução, como na
-    # variante medida a 2026-09-30.
-    CAPTION_TEXT_QUERY_INSTRUCTION: bool = False
+    # antes de ir às legendas, como acontece no ramo das fichas (a variante
+    # medida a 2026-09-30 ia sem instrução).
     # Perguntas pelo aspeto («estátuas brancas», «peças com cavalos»), 2026-11-19.
     # As fichas quase nunca dizem a cor nem o que se vê (no MNAA, 293 das 299
     # esculturas não têm material), e o modelo que escolhe os cartões só via as

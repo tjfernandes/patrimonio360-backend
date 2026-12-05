@@ -49,7 +49,6 @@ def make_settings(**overrides: Any) -> SimpleNamespace:
         MULTIMODAL_IMAGE_TEXT_ARTIFACT_WEIGHT=0.5,
         MULTIMODAL_USE_MSEARCH=False,
         MULTIMODAL_IN_TOUR_MARGIN=0.0,
-        MULTIMODAL_JOINT_IMAGE_TEXT_ENABLED=True,
         MULTIMODAL_JOINT_IMAGE_TEXT_TOP_K=7,
         MULTIMODAL_JOINT_IMAGE_TEXT_WEIGHT=1.0,
         MULTIMODAL_VL_RERANK_STAGE="global",
@@ -219,25 +218,6 @@ class TestJointBranchRouting(unittest.TestCase):
         self.assertEqual(outcome.diagnostics["fusion"]["candidates_before_dedup"], 4)
         ids = [d["artifact_id"] for d in outcome.docs]
         self.assertEqual(set(ids), {"I1", "J1", "T1", "D1"})
-
-    def test_joint_disabled_flag_keeps_previous_topology(self) -> None:
-        gateway = QueueGateway(
-            search_pages=[[img_hit("T1", "t1", 0.85)]],
-            artifact_page=[art_doc("D1", score=9.0)],
-            by_ids={"I1": art_doc("I1"), "T1": art_doc("T1")},
-        )
-        provider = JointProvider()
-        service = MultimodalTextRetrieval(
-            settings=make_settings(MULTIMODAL_JOINT_IMAGE_TEXT_ENABLED=False),
-            opensearch_gateway=gateway,
-            embedding_provider=provider,
-        )
-        outcome = fuse(service, i2i=[img_hit("I1", "i1", 0.95)], run_t2i=True)
-        self.assertEqual(provider.joint_calls, [])
-        self.assertNotIn(JOINT_IMAGE_TEXT_BRANCH, outcome.diagnostics)
-        self.assertNotIn(
-            JOINT_IMAGE_TEXT_BRANCH, outcome.diagnostics["fusion"]["branch_sizes"]
-        )
 
     def test_joint_without_image_bytes_is_skipped_never_substituted(self) -> None:
         # Sem bytes o ramo NÃO corre (nunca degrada para embedding só-texto).

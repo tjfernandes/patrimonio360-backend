@@ -2954,8 +2954,7 @@ class ChatService:
             config["source_image_sha256"] = hashlib.sha256(image_bytes).hexdigest()
         if modality == "image_text":
             config.update({
-                "joint_branch_enabled": bool(getattr(
-                    self.settings, "MULTIMODAL_JOINT_IMAGE_TEXT_ENABLED", False)),
+                "joint_branch_enabled": True,
                 "joint_top_k": int(getattr(
                     self.settings, "MULTIMODAL_JOINT_IMAGE_TEXT_TOP_K", 0)),
                 "fusion": {
