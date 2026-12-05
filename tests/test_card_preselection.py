@@ -89,6 +89,21 @@ class TestPreselectCards(_Base):
         selection = service.query_logger.events[-1]["card_selection"]
         self.assertEqual((selection["rule"], selection["asks_for"], selection["model_cards"]), ("preselect", "several", list(range(1, 9))))
 
+    def test_a_request_that_is_the_title_of_cards_keeps_those_cards(self) -> None:
+        # a AMÁLIA leu «Fuga para o Egipto» como várias peças: sem a regra ficavam os oito cartões
+        reply = {"o_que_pede": "a fuga para o egipto", "pede": "várias peças", "cartoes": ["doc_1", "doc_2"]}
+        llm, pre = _FinalLLM("São estas."), _PreLLM(reply)
+        service = self._search_service(llm, pre)
+        response = self._ask(service, "fuga para o egito")
+        titles = {a.title for a in response.artifact_results}
+        self.assertEqual(titles, {"Fuga para o Egipto"})
+        self.assertLess(len(response.artifact_results), 8)
+        selection = service.query_logger.events[-1]["card_selection"]
+        self.assertEqual((selection["asks_for"], selection["titled_as_request"]), ("several", len(response.artifact_results)))
+        # uma palavra só não é o nome de uma peça, e um pedido que não é título de nenhum cartão fica com todos
+        self.assertEqual(service._cards_titled_as_the_request("azulejos", response.artifact_results), [])
+        self.assertEqual(service._cards_titled_as_the_request("mostra-me painéis com flores", response.artifact_results), [])
+
     def test_a_request_for_one_piece_keeps_the_models_choice(self) -> None:
         reply = {"o_que_pede": "a Fuga para o Egipto da Madre de Deus", "pede": "uma peça concreta", "cartoes": [{"rotulo": "doc_5"}]}
         llm, pre = _FinalLLM("É a Fuga para o Egipto."), _PreLLM(reply)

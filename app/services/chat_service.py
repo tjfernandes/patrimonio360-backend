@@ -13158,7 +13158,7 @@ class ChatService:
                     message=prompt, response_format=ResponseFormatObject(type="json_object"),
                     # a lista de rótulos gasta ~6 tokens por cartão (a AMÁLIA escreve-a com mudanças de
                     # linha) e antes dela vem o que o visitante pede: uma escolha cortada contava como falha
-                    max_tokens=max(260, 120 + 10 * len(artifact_results)),
+                    max_tokens=max(320, 160 + 16 * len(artifact_results)),
                 ),
                 timeout=float(getattr(self.settings, "CHAT_PRESELECT_CARDS_TIMEOUT_SECONDS", 4.0) or 4.0),
             )
@@ -13185,7 +13185,11 @@ class ChatService:
         asks_for = fold(str(parsed.get("pede") or ""))
         report["asks_for"] = "several" if asks_for.startswith(("varias", "several")) else ("one" if asks_for else None)
         if report["asks_for"] == "several" and indices:
-            indices = list(range(1, len(artifact_results) + 1))
+            # «Tentações de Santo Antão» lido como várias peças ficava com os oito cartões da pesquisa: quando
+            # o pedido é o título de cartões, são esses
+            titled = self._cards_titled_as_the_request(user_message, artifact_results)
+            report["titled_as_request"] = len(titled)
+            indices = titled or list(range(1, len(artifact_results) + 1))
         report["model_cards"] = indices
         if not indices:
             if not labels and bool(getattr(self.settings, "CHAT_PRESELECT_EMPTY_IS_NONE", False)):
@@ -13283,6 +13287,26 @@ class ChatService:
         if len(left) < 4 or len(right) < 4:
             return False
         return difflib.SequenceMatcher(None, left, right).ratio() >= 0.8
+
+    def _cards_titled_as_the_request(self, user_message: str, artifact_results: list[ArtifactResult]) -> list[int]:
+        """Os cartões (1 = o primeiro) cujo título é o pedido: tirados os verbos de pesquisa e as palavras de
+        ligação, o que sobra do pedido cobre o título e o título cobre-o, com tolerância a gralhas. Precisa
+        de duas palavras («cadeiras» não é o nome de uma peça). Vazia quando nenhum título é o pedido, ou
+        quando o são todos."""
+        query_tokens = self._name_tokens(user_message or "", stopwords=_NAME_QUERY_STOPWORDS)
+        if len(query_tokens) < 2:
+            return []
+        titled: list[int] = []
+        for index, artifact in enumerate(artifact_results, start=1):
+            title = re.sub(r"\([^)]*\)", " ", str(artifact.title or "")).split("/", 1)[0]
+            title_tokens = self._name_tokens(title, stopwords=_TITLE_STOPWORDS)
+            if not title_tokens:
+                continue
+            if all(any(self._tokens_alike(q, t) for t in title_tokens) for q in query_tokens) and all(
+                any(self._tokens_alike(q, t) for q in query_tokens) for t in title_tokens
+            ):
+                titled.append(index)
+        return titled if len(titled) < len(artifact_results) else []
 
     def _artifacts_named_in_query(
         self,
