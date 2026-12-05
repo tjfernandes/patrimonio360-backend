@@ -1,4 +1,4 @@
-"""Casos de medição da peça implícita pelo modelo (CHAT_IMPLICIT_ARTIFACT_MODEL).
+"""Casos de medição da peça implícita pelo modelo.
 
 Não é um teste automático: precisa do modelo real. De que peça fala a mensagem, entre as
 que o ecrã mostra? Cada caso é (cenário, mensagem, artifact_id esperado ou None). None quer

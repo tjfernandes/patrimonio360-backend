@@ -1,4 +1,4 @@
-"""Mede a peça implícita pelo código do serviço: regras de hoje contra CHAT_IMPLICIT_ARTIFACT_MODEL, com o Qwen real.
+"""Mede a peça implícita pelo código do serviço: só as regras contra o modelo (com as regras como rede), com o modelo real.
 
   python scripts/medir_peca_implicita.py afinar|validar|confirmar|aberta|seguimentos_afinar|seguimentos_validar [x3]
 Corre da raiz do repositório, com o .env do modelo de pré-processamento:  python scripts/medir_peca_implicita.py validar x3
@@ -42,8 +42,8 @@ class _Cronometro:
             self.ms.append((time.perf_counter() - t) * 1000)
 
 
-def servico(flag):
-    s = base._service(base._settings(CHAT_IMPLICIT_ARTIFACT_CONTEXT=True, CHAT_IMPLICIT_ARTIFACT_MODEL=flag))
+def servico():
+    s = base._service(base._settings())
     s._preprocess_llm_service = _Cronometro(get_preprocess_llm_service())
     s.opensearch_gateway = _Conjuntos()
     return s
@@ -81,7 +81,7 @@ async def main():
     print(f"casos: {len(grupo)}")
     for flag in (False, True):
         for _ in range(1 if not flag else vezes):
-            s = servico(flag)
+            s = servico()
             for nome, cenario in casos.CENARIOS.items():
                 preparar(s, nome, cenario)
             saidas = []
@@ -93,7 +93,7 @@ async def main():
             for _r, via in saidas:
                 vias[via] = vias.get(via, 0) + 1
             extra = f" | perguntas ao modelo {len(ms)}, mediana {ms[len(ms) // 2]:.0f} ms, máximo {ms[-1]:.0f} ms | por: {vias}" if ms else f" | por: {vias}"
-            print(f"\n== {'com o modelo' if flag else 'regras de hoje'}: {len(grupo) - len(erros)} de {len(grupo)}{extra}")
+            print(f"\n== {'com o modelo' if flag else 'só as regras'}: {len(grupo) - len(erros)} de {len(grupo)}{extra}")
             for c, m, e, r, via in erros:
                 print(f"      {c:14} {m:45} esperado {e} | deu {r} ({via})")
 

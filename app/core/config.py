@@ -40,24 +40,6 @@ class Settings(BaseSettings):
     # turnos de texto do estudo o router LLM nunca produziu filters_delta e as
     # 3 vezes em que escolheu llm_only fora de saudações estava errado.
     CHAT_ROUTER_MODE: str = "llm"
-    # Peça selecionada («Perguntar», hotspot aberto): um pedido que não é sobre ela
-    # (nova pesquisa, «onde estou?») liberta-a em vez de a forçar como contexto.
-    CHAT_SELECTED_ARTIFACT_AUTO_RELEASE: bool = False
-    # Peça implícita: sem botões nem etiquetas, a pergunta resolve-se para a peça de que
-    # o visitante fala (ordinal, n.º de inventário ou nome de um cartão visível; senão o
-    # hotspot aberto ou o primeiro resultado) quando não traz assunto próprio.
-    CHAT_IMPLICIT_ARTIFACT_CONTEXT: bool = False
-    # Com a anterior: quando a mensagem diz o nome de uma peça do ecrã, quem diz qual é passa a
-    # ser o modelo de pré-processamento, com a lista das peças mostradas (os cartões e as outras
-    # peças dos conjuntos deles). A posição («o segundo») e o n.º de inventário continuam a ser
-    # procuras exatas, e as regras de hoje ficam como rede quando o modelo não aponta nenhuma.
-    # Medido em tests/implicit_artifact_cases.py (docs/peca-implicita-pelo-modelo.md).
-    CHAT_IMPLICIT_ARTIFACT_MODEL: bool = False
-    # Intenção explícita do frontend: ao carregar em «Ver na tour» num cartão, o
-    # pedido traz metadata.intent = "describe_artifact" e a peça em
-    # metadata.selected_artifact. Sem pesquisa: a ficha vai buscar-se pelo
-    # artifact_id e a resposta é uma apresentação curta da peça, só dela.
-    CHAT_DESCRIBE_ARTIFACT_INTENT: bool = False
     # O modelo escolhe os cartões: termina a resposta com «[[cartões: doc_1, doc_3]]»
     # (retirado do texto) e só essas peças, pela ordem dele, ficam em
     # artifact_results, image_matches e navigation_targets. Um pedido por nome

@@ -505,7 +505,7 @@ class ChatSubjectArtifact(BaseModel):
     inventory_number: str | None = None
     title: str | None = None
     # ordinal | inventory | title | context (hotspot aberto / primeiro resultado) |
-    # model (o modelo disse qual é a peça nomeada; CHAT_IMPLICIT_ARTIFACT_MODEL)
+    # model (o modelo disse qual é a peça nomeada)
     resolved_by: str
     context_source: str | None = None
 

@@ -328,7 +328,7 @@ class TestPointAndAsk(_Base):
 
     def _service(self, hits, *, llm_text="Esta pintura de Tiepolo mostra a Fuga para o Egipto.", fail_render=False, enabled=True,
                  verify_result=None):
-        settings = self._settings(POINT_AND_ASK_ENABLED=enabled, CHAT_DESCRIBE_ARTIFACT_INTENT=True, CHAT_COMPACT_ANSWER_CONTEXT=True,
+        settings = self._settings(POINT_AND_ASK_ENABLED=enabled, CHAT_COMPACT_ANSWER_CONTEXT=True,
                                   CHAT_STREAM_FINAL_ANSWER=True, POINT_MATCH_THRESHOLD=0.8, POINT_LOW_CONFIDENCE_FLOOR=0.45,
                                   POINT_VERIFY_ENABLED=verify_result is not None)
         service = super()._service(settings, llm=_LLM(llm_text))
@@ -416,7 +416,7 @@ class TestPointAndAsk(_Base):
         # por omissão: limiar 0,70 e chão 0: um candidato a 0,40 apresenta-se sem certeza
         hits = [dict(h, score=0.70) for h in self.HITS]   # cos 0,40
         service = self._service(hits, llm_text="Não tenho a certeza, mas parece ser a Fuga para o Egipto.")
-        service.settings = self._settings(POINT_AND_ASK_ENABLED=True, CHAT_DESCRIBE_ARTIFACT_INTENT=True, CHAT_COMPACT_ANSWER_CONTEXT=True,
+        service.settings = self._settings(POINT_AND_ASK_ENABLED=True, CHAT_COMPACT_ANSWER_CONTEXT=True,
                                           CHAT_STREAM_FINAL_ANSWER=True)
         service.point_ask_service.settings = service.settings
         self.assertEqual((service.settings.POINT_MATCH_THRESHOLD, service.settings.POINT_LOW_CONFIDENCE_FLOOR), (0.7, 0.0))

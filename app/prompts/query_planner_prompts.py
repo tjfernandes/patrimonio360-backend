@@ -140,7 +140,7 @@ IMPLICIT_ARTIFACT_OPEN_LETTER = "X"
 
 
 def build_implicit_artifact_prompt(*, entities: list[dict], open_piece: dict | None, message: str) -> str:
-    """Peça implícita pelo modelo (CHAT_IMPLICIT_ARTIFACT_MODEL): de que peça do ecrã fala
+    """Peça implícita pelo modelo: de que peça do ecrã fala
     a mensagem? `entities` são as peças mostradas, pela ordem do ecrã (`title`,
     `inventory_number`, `set_name`); `open_piece` é a peça aberta na visita quando não é
     uma delas. O modelo responde com a letra, ou «nenhuma».

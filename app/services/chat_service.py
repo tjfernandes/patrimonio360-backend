@@ -4850,11 +4850,7 @@ class ChatService:
             if resolved is not None:
                 selected = resolved
                 metadata = {**(metadata or {}), "intent": "describe_artifact"}
-        if (
-            selected
-            and bool(getattr(self.settings, "CHAT_DESCRIBE_ARTIFACT_INTENT", False))
-            and self._metadata_intent(metadata) == "describe_artifact"
-        ):
+        if selected and self._metadata_intent(metadata) == "describe_artifact":
             prompt_builder = None
             if route_planning and isinstance((metadata or {}).get("route_stop"), dict):
                 # Narração de uma paragem do percurso: o mesmo fluxo, com o prompt
@@ -4883,16 +4879,12 @@ class ChatService:
                 return route_response
         status: str | None = None
         subject: dict[str, Any] | None = None
-        if not selected and bool(getattr(self.settings, "CHAT_IMPLICIT_ARTIFACT_CONTEXT", False)):
-            if bool(getattr(self.settings, "CHAT_IMPLICIT_ARTIFACT_MODEL", False)):
-                subject = await self._resolve_implicit_artifact_with_model(
-                    payload.message, metadata, museum_slug=payload.museum_slug, museum_id=payload.museum_id,
-                    conversation_id=payload.conversation_id,
-                )
-            else:
-                subject = self._resolve_implicit_artifact(
-                    payload.message, metadata, museum_slug=payload.museum_slug, museum_id=payload.museum_id
-                )
+        if not selected:
+            # peça implícita: o modelo diz de que peça do ecrã fala a mensagem; as regras ficam como rede
+            subject = await self._resolve_implicit_artifact_with_model(
+                payload.message, metadata, museum_slug=payload.museum_slug, museum_id=payload.museum_id,
+                conversation_id=payload.conversation_id,
+            )
             log_event(
                 logger, logging.INFO, "chat.implicit_artifact.decision",
                 resolved_by=(subject or {}).get("resolved_by"),
@@ -4924,7 +4916,8 @@ class ChatService:
                         note = f"(I mean the object {label})" if english else f"(refiro-me à peça {label})"
                         update["message"] = f"{(payload.message or '').rstrip()} {note}"
                 payload = payload.model_copy(update=update)
-        elif selected and bool(getattr(self.settings, "CHAT_SELECTED_ARTIFACT_AUTO_RELEASE", False)):
+        else:
+            # peça selecionada: um pedido que não é sobre ela liberta-a
             decision = self._selected_artifact_decision(
                 payload.message, museum_slug=payload.museum_slug, museum_id=payload.museum_id
             )
@@ -5004,7 +4997,7 @@ class ChatService:
         uncertain_percent: int | None = None,
         prompt_builder: Callable[[str], str] | None = None,
     ) -> ChatMessageResponse:
-        """Intenção «describe_artifact» (CHAT_DESCRIBE_ARTIFACT_INTENT).
+        """Intenção «describe_artifact».
 
         O visitante carregou em «Ver na tour» e está a olhar para a peça: a
         ficha vai buscar-se pelo artifact_id (pelo n.º de inventário se o id
@@ -5409,7 +5402,7 @@ class ChatService:
         ]
         return None if content else pick(context, "context")
 
-    # ----- Peça implícita pelo modelo (CHAT_IMPLICIT_ARTIFACT_MODEL) ----- #
+    # ----- Peça implícita pelo modelo ----- #
 
     _IMPLICIT_MODEL_MAX_ENTITIES = 22
     _IMPLICIT_MODEL_MAX_SETS = 3

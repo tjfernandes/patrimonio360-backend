@@ -510,7 +510,7 @@ class TestService(_Base):
         from tests.test_tour_location import _WordingLLM
 
         llm = _WordingLLM("Este painel…")
-        service = self._route_service(llm=llm, CHAT_DESCRIBE_ARTIFACT_INTENT=True, ROUTE_THEME_LLM=False)
+        service = self._route_service(llm=llm, ROUTE_THEME_LLM=False)
         response = asyncio.run(service.handle_message(self._request("Faz-me um percurso sobre azul-cobalto", tour_location={"panorama_key": "p1"})))
         assert response.route is not None
         metadata = {"session_id": "s1", "intent": "describe_artifact", "selected_artifact": {"artifact_id": "a-5262", "inventory_number": "5262", "title": "Leque"},
@@ -528,7 +528,7 @@ class TestService(_Base):
         from tests.test_tour_location import _WordingLLM
 
         llm = _WordingLLM("Repare neste painel…")
-        service = self._route_service(llm=llm, CHAT_DESCRIBE_ARTIFACT_INTENT=True, ROUTE_THEME_LLM=False)
+        service = self._route_service(llm=llm, ROUTE_THEME_LLM=False)
         response = asyncio.run(service.handle_message(self._request("Faz-me um percurso sobre azul-cobalto", tour_location={"panorama_key": "p1"})))
         assert response.route is not None
         first = response.route.stops[0]
@@ -544,7 +544,7 @@ class TestService(_Base):
         self.assertEqual(len(narrated), 1)
 
     def test_route_request_text_with_describe_intent_is_not_replanned(self) -> None:
-        service = self._route_service(CHAT_DESCRIBE_ARTIFACT_INTENT=True)
+        service = self._route_service()
         metadata = {"session_id": "s1", "intent": "describe_artifact", "selected_artifact": {"artifact_id": "a", "inventory_number": "A", "title": "Peça a"}}
         from app.services.route_planning import service as route_service
         result = asyncio.run(route_service.maybe_answer_route(service, self._request("Faz-me um percurso sobre azul-cobalto", metadata=metadata)))
