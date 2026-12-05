@@ -6407,6 +6407,17 @@ class ChatService:
             )
             if visual_facts:
                 preselection.update(visual_facts=len(visual_facts), visual_candidates=len(visual_extra_candidates))
+            if (
+                visual_picks
+                and preselection.get("asks_for") == "one"
+                and chosen_artifact_results
+                and all(self._request_names_card(preselect_message, card) for card in chosen_artifact_results)
+            ):
+                # O pedido é por uma peça que ele próprio nomeia («Tentações de Santo Antão»): o ramo visual
+                # ligou-se a mais, e as peças que a escolha pelo aspeto aceitou não são essa peça (em produção
+                # entravam sete, e o texto falava de Santo António).
+                preselection.update(visual_picks_ignored=len(visual_picks))
+                visual_picks = []
             if visual_picks and preselection.get("rule") in {"preselect", "preselect_none"}:
                 # primeiro as escolhidas entre as da pesquisa, depois as do aspeto, pela ordem das legendas
                 chosen_artifact_results = [*chosen_artifact_results, *visual_picks]
@@ -13287,6 +13298,13 @@ class ChatService:
         if len(left) < 4 or len(right) < 4:
             return False
         return difflib.SequenceMatcher(None, left, right).ratio() >= 0.8
+
+    def _request_names_card(self, user_message: str, card: ArtifactResult) -> bool:
+        """O pedido diz o título deste cartão: todas as palavras do título estão no pedido, com tolerância a gralhas."""
+        title = re.sub(r"\([^)]*\)", " ", str(card.title or "")).split("/", 1)[0]
+        title_tokens = self._name_tokens(title, stopwords=_TITLE_STOPWORDS)
+        query_tokens = self._name_tokens(user_message or "", stopwords=_NAME_QUERY_STOPWORDS)
+        return bool(title_tokens) and all(any(self._tokens_alike(q, t) for q in query_tokens) for t in title_tokens)
 
     def _cards_titled_as_the_request(self, user_message: str, artifact_results: list[ArtifactResult]) -> list[int]:
         """Os cartões (1 = o primeiro) cujo título é o pedido: tirados os verbos de pesquisa e as palavras de

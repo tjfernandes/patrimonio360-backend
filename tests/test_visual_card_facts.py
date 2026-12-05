@@ -155,6 +155,24 @@ class TestVisualCardFacts(_Base):
         )
         self.assertEqual(selection["beyond_page"], 1)
 
+    def test_a_request_that_names_the_chosen_piece_ignores_the_pieces_picked_by_look(self) -> None:
+        # o ramo visual ligou-se num pedido por uma peça pelo nome: as que a escolha pelo aspeto aceitou não entram
+        reply = {"o_que_pede": "a estátua Gratidão", "pede": "uma peça concreta", "cartoes": ["doc_3"]}
+        llm, pre = _FinalLLM("A Gratidão é um modelo de estátua."), _TwoLLM(reply, {"doc_1": "sim", "doc_2": "sim"})
+        service = self._search_service(llm, pre)
+        response = self._ask(service, "mostra-me a Gratidão")
+        self.assertEqual([a.artifact_id for a in response.artifact_results], ["d3"])
+        selection = service.query_logger.events[-1]["card_selection"]
+        self.assertEqual((selection["asks_for"], selection["visual_picks_ignored"]), ("one", 2))
+        self.assertNotIn("visual_picked", selection)
+
+    def test_a_request_by_look_read_as_one_piece_keeps_the_pieces_picked_by_look(self) -> None:
+        # «estátuas brancas» lido como uma peça concreta: a escolhida não é nomeada pelo pedido, as do aspeto ficam
+        reply = {"o_que_pede": "estátuas brancas", "pede": "uma peça concreta", "cartoes": ["doc_3"]}
+        llm, pre = _FinalLLM("Encontrei duas estátuas brancas."), _TwoLLM(reply, {"doc_1": "sim", "doc_2": "não"})
+        response = self._ask(self._search_service(llm, pre))
+        self.assertEqual([a.artifact_id for a in response.artifact_results], ["d3", "c1"])
+
     def test_answer_rule_hides_the_request_from_the_final_model(self) -> None:
         llm, pre = _FinalLLM("Encontrei estas peças."), _TwoLLM({"cartoes": ["doc_2"]}, {"doc_1": "sim"})
         self._ask(self._search_service(llm, pre, answer_rule=True))

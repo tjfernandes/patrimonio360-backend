@@ -85,7 +85,10 @@ class Settings(BaseSettings):
     # «[[cartões: …]]» (CHAT_MODEL_SELECTS_CARDS fica como recurso quando a
     # escolha falha).
     CHAT_PRESELECT_CARDS: bool = False
-    CHAT_PRESELECT_CARDS_TIMEOUT_SECONDS: float = 4.0
+    # Com a AMÁLIA a escolha demora 1 a 2 s, e mais de 4 s num pedido pelo aspeto (os cartões levam o aspeto
+    # e a escolha pelo aspeto corre ao mesmo tempo): com 4 s esgotava o tempo, e a resposta ia pelo caminho
+    # antigo, sem frases nos cartões e em 12 a 16 s (visto em produção a 2026-12-05).
+    CHAT_PRESELECT_CARDS_TIMEOUT_SECONDS: float = 8.0
     # Quantas fichas da pesquisa o modelo de pré-processamento vê para escolher
     # os cartões da primeira página. 0 (ou um valor até ao tamanho da página):
     # só as da página, como antes. Com 15, escolhe entre as 15 primeiras e

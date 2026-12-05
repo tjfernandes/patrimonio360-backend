@@ -139,6 +139,15 @@ backend com o chat só na AMÁLIA:
   Antão» mostrava oito peças em vez das duas, com um texto sobre Santo António.
 - A abertura diz muitas vezes «no Museu Nacional de Arte Antiga», contra a instrução.
 
+Com a intenção visual de volta a «sim ou não» (18:11), mais duas, do ramo visual ligado a mais ou de mais:
+
+- «Há pinturas com barcos?» esgotava os 4 s da escolha dos cartões (os cartões levam o aspeto e a escolha pelo
+  aspeto corre ao mesmo tempo) e a resposta ia pelo caminho antigo, em 12 a 16 s e sem frases nos cartões. O limite
+  passou a 8 s.
+- «Tentações de Santo Antão» ligava o ramo visual, a escolha pelo aspeto aceitava sete peças e o texto falava de
+  Santo António. Quando o pedido nomeia a peça escolhida, as peças escolhidas pelo aspeto não entram
+  (`_request_names_card`).
+
 ## O que não foi medido
 
 - O efeito de ponta a ponta para lá dessas 60 perguntas: os números de cima são de cada passo, com cartões ou
