@@ -126,6 +126,9 @@ class _AnalyticsGateway:
         self.docs, self.total_all, self.total_dated = docs, total_all, total_dated
         self.centuries, self.creators, self.calls = centuries or [], creators or [], []
 
+    async def enriched_vocabulary(self, *, museum_id, fields):
+        return {field: [] for field in fields}   # museu sem campos enriquecidos
+
     async def aggregate_artifacts(self, **kwargs):
         self.calls.append(kwargs)
         size = kwargs.get("size") or 0

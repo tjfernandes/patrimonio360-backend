@@ -97,6 +97,12 @@ desse caminho. A classificação foi feita flag a flag, mas sem correr o backend
   legendas no índice usa o texto→imagem, a pesquisa com imagem e texto corre o ramo conjunto, e os registos das
   perguntas guardam os vetores em forma compacta. Nenhum modelo, índice ou peso mudou.
 
+- **Os campos enriquecidos** (2): `CHAT_ENRICHED_FIELDS` e `CHAT_ENRICHED_SEARCH_FILTER` passaram a comportamento
+  fixo: as contagens e as listagens leem o assunto pelos campos enriquecidos («quantas cadeiras há?» conta as peças
+  cujo tipo é cadeira), e um pedido de pesquisa que junta um tipo ao que se vê («pinturas com animais») fica limitado
+  a essas peças. Sem o índice `OPENSEARCH_INDEX_ENRICHMENT`, ou num museu sem documentos nele, o vocabulário vem
+  vazio e tudo segue pelo texto das fichas.
+
 As contagens e as listas abaixo são as de 2026-12-05, antes destas saídas.
 
 ## 1. Passar a comportamento fixo (53)
