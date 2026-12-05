@@ -63,6 +63,13 @@ desse caminho. A classificação foi feita flag a flag, mas sem correr o backend
   `CHAT_PRESELECT_CARDS_CANDIDATES` continuam a ser configuração. No prompt final saiu a opção
   `no_cards_instruction`.
 
+- **As perguntas pelo aspeto** (3): `CHAT_VISUAL_CARD_FACTS`, `CHAT_VISUAL_INTENT_MODEL` e `CHAT_VISUAL_ANSWER_RULE`
+  passaram a comportamento fixo: numa pesquisa em que o ramo das legendas trouxe peças, os cartões levam a linha
+  «Aspeto na fotografia»; quando as regras não veem sinal visual, o modelo de pré-processamento diz se o pedido é
+  pelo aspeto; e, com o aspeto nos cartões, a AMÁLIA não vê o texto do pedido. `CHAT_VISUAL_CARD_CANDIDATES`
+  continua a ser configuração. `scripts/medir_resposta_visual.py` passou a medir só o comportamento atual; a
+  comparação com e sem a regra está em `docs/perguntas-visuais.md`.
+
 As contagens e as listas abaixo são as de 2026-12-05, antes destas saídas.
 
 ## 1. Passar a comportamento fixo (53)

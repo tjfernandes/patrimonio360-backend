@@ -1419,12 +1419,12 @@ class ChatService:
             return None
 
     async def _visual_intent_from_model(self, *, message: str, conversation_id: str, query_id: str):
-        """CHAT_VISUAL_INTENT_MODEL: as regras não viram sinal visual; o modelo
-        de pré-processamento diz se o visitante descreve as peças pelo aspeto.
-        Só a resposta A liga o ramo visual. Sem resposta utilizável devolve
-        None e a pesquisa segue só com o texto, como antes.
+        """As regras não viram sinal visual; o modelo de pré-processamento diz
+        se o visitante descreve as peças pelo aspeto. Só a resposta A liga o
+        ramo visual. Sem resposta utilizável devolve None e a pesquisa segue só
+        com o texto.
         """
-        if not message or not bool(getattr(self.settings, "CHAT_VISUAL_INTENT_MODEL", False)):
+        if not message:
             return None
         from app.services.retrieval.visual_intent import TEXT_AND_VISUAL, VisualIntentDecision
 
@@ -1511,7 +1511,7 @@ class ChatService:
         return "; ".join(parts)
 
     async def _fetch_visual_card_facts(self, artifact_ids: list[str]) -> dict[str, str]:
-        """artifact_id → linha «Aspeto na fotografia» (CHAT_VISUAL_CARD_FACTS). Vazio em caso de falha."""
+        """artifact_id → linha «Aspeto na fotografia». Vazio em caso de falha."""
         index = str(getattr(self.settings, "CAPTION_TEXT_INDEX", "") or "").strip()
         ids = [artifact_id for artifact_id in dict.fromkeys(artifact_ids) if artifact_id]
         if not index or not ids:
@@ -1611,7 +1611,7 @@ class ChatService:
         `tour_presence=False` (o visitante não perguntou pela visita) tira o campo
         in_tour: o cartão do prompt não leva a linha «Na visita virtual».
 
-        `visual_facts` (CHAT_VISUAL_CARD_FACTS) dá a cada peça o que a legenda
+        `visual_facts` dá a cada peça o que a legenda
         da fotografia diz dela; vai para a linha «Aspeto na fotografia».
 
         Com CHAT_IN_TOUR_FROM_NAVIGATION e os alvos de navegação da resposta, uma
@@ -4146,8 +4146,7 @@ class ChatService:
         """A frase de uma peça, num pedido só com a ficha dela. Vazio se o modelo falhar."""
         text = self._draft_cards_text([card], visual_facts)
         # numa pergunta pelo aspeto o pedido não vai: o modelo dizia de cada peça o que o visitante pediu
-        hide_request = bool(getattr(self.settings, "CHAT_VISUAL_ANSWER_RULE", False))
-        asked = None if (hide_request and "    Aspeto na fotografia: " in text) else user_message
+        asked = None if "    Aspeto na fotografia: " in text else user_message
         if card_summary:
             return await self._draft_ask(
                 build_draft_sentence_prompt(user_message=asked, card=text, language=language, card_summary=True),
@@ -6326,16 +6325,12 @@ class ChatService:
         # pedido antes de a resposta ser escrita: a AMÁLIA só vê esses, e o
         # texto e os cartões ficam a falar das mesmas peças.
         preselection: dict[str, Any] | None = None
-        # CHAT_VISUAL_CARD_FACTS: numa pergunta visual, o que as legendas dizem de
-        # cada peça candidata (e, com CHAT_VISUAL_CARD_CANDIDATES, as peças que só
-        # as legendas encontraram entram na escolha).
+        # Numa pergunta visual, o que as legendas dizem de cada peça candidata
+        # (e, com CHAT_VISUAL_CARD_CANDIDATES, as peças que só as legendas
+        # encontraram entram na escolha).
         visual_facts: dict[str, str] = {}
         visual_extra_candidates: list[ArtifactResult] = []
-        if (
-            visual_caption_ranks
-            and bool(getattr(self.settings, "CHAT_VISUAL_CARD_FACTS", False))
-            and results_page <= 1
-        ):
+        if visual_caption_ranks and results_page <= 1:
             base_count = max(preselect_candidates, len(paged_artifact_results))
             base_ids = {artifact.artifact_id for artifact in artifact_results[:base_count]}
             extra_limit = max(int(getattr(self.settings, "CHAT_VISUAL_CARD_CANDIDATES", 0) or 0), 0)
@@ -13944,9 +13939,8 @@ class ChatService:
                 language=state.language,
                 select_cards=select_cards,
                 national_treasures=bool(getattr(self.settings, "CHAT_NATIONAL_TREASURES", False)),
-                # só quando os cartões desta resposta levam o aspeto (CHAT_VISUAL_CARD_FACTS)
-                visual_answer_rule=bool(getattr(self.settings, "CHAT_VISUAL_ANSWER_RULE", False))
-                and "    Aspeto na fotografia: " in (retrieval_context or ""),
+                # só quando os cartões desta resposta levam o aspeto
+                visual_answer_rule="    Aspeto na fotografia: " in (retrieval_context or ""),
             )
         if select_cards:
             return "\n".join(

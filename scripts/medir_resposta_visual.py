@@ -1,6 +1,9 @@
-"""Mede a resposta da AMÁLIA a perguntas pelo aspeto, com e sem CHAT_VISUAL_ANSWER_RULE.
+"""Mede a resposta da AMÁLIA a perguntas pelo aspeto (a AMÁLIA não vê o texto do pedido).
 
-  python scripts/medir_resposta_visual.py [x5] [--so-com|--so-sem] [--ver]
+A comparação com e sem essa regra (era a flag CHAT_VISUAL_ANSWER_RULE) está em docs/perguntas-visuais.md e
+só corre no ramo com-qwen-2026-12-05.
+
+  python scripts/medir_resposta_visual.py [x5] [--ver]
   python scripts/medir_resposta_visual.py --todos [x3]     quantos cartões o texto menciona, se sai cortado, e as
                                                            invenções (o texto fala sempre de todos os cartões; a
                                                            comparação com «até três» está em docs/todos-os-cartoes.md)
@@ -74,9 +77,8 @@ async def _sem_ficha_do_autor(*_args, **_kwargs):
     return None
 
 
-def servico(regra: bool) -> ChatService:
-    settings = Settings(CHAT_VISUAL_ANSWER_RULE=regra, QUERY_LOG_ENABLED=False, BACKEND_LOG_ENABLED=False,
-                        CHAT_STREAM_FINAL_ANSWER=False)
+def servico() -> ChatService:
+    settings = Settings(QUERY_LOG_ENABLED=False, BACKEND_LOG_ENABLED=False, CHAT_STREAM_FINAL_ANSWER=False)
     s = object.__new__(ChatService)
     s.settings = settings
     s._author_card_for_response = _sem_ficha_do_autor
@@ -170,7 +172,7 @@ async def medir_todos():
     """O texto fala de todos os cartões? Nos pedidos pelo aspeto (com a regra da resposta) e nos gerais."""
     lista = [dict(c, visual=True) for c in casos.CASOS] + [dict(c, visual=False) for c in casos.CASOS_GERAIS]
     for todos in (True,):   # «até três» já não existe no serviço
-        s = servico(True)
+        s = servico()
         respostas = completas = cortadas = inventadas = cartoes = ditos = 0
         letras, tempos, curtas = [], [], []
         for caso in lista:
@@ -209,8 +211,8 @@ async def medir_todos():
                 print("   faltaram cartões:", linha, f"({curtas.count(linha)}×)")
 
 
-async def medir(regra: bool):
-    s = servico(regra)
+async def medir():
+    s = servico()
     total = com_invencao = pecas_inventadas = rotulos = 0
     por_caso = []
     for caso in casos.CASOS:
@@ -227,8 +229,8 @@ async def medir(regra: bool):
                 raise SystemExit(f"os cartões da resposta não são os do caso ({caso['pedido']})")
             prompt = s.llm_service.prompts[-1] if s.llm_service.prompts else ""
             cartoes = cartoes_do_prompt(prompt, docs)
-            if regra != ("Não vês o que ele escreveu" in prompt or "You cannot see what they wrote" in prompt) or regra == (caso["pedido"] in prompt):
-                raise SystemExit(f"o prompt não corresponde à flag ({caso['pedido']})")
+            if not ("Não vês o que ele escreveu" in prompt or "You cannot see what they wrote" in prompt) or caso["pedido"] in prompt:
+                raise SystemExit(f"o prompt não esconde o pedido ({caso['pedido']})")
             achados = []
             for invs, frase in trechos(texto, docs):
                 for nome, padrao in caso["grupos"].items():
@@ -238,14 +240,14 @@ async def medir(regra: bool):
             if re.search(r"aspeto na fotografia", chao(texto)):
                 rotulos += 1
                 if VER:
-                    print(f"     [{'com' if regra else 'sem'}] {caso['pedido']} · rótulo do cartão na resposta · {texto[:160]!r}")
+                    print(f"     {caso['pedido']} · rótulo do cartão na resposta · {texto[:160]!r}")
             if achados:
                 mas += 1
                 com_invencao += 1
                 pecas_inventadas += len({a[0] for a in achados})
                 if VER:
                     for invs, nome, frase in achados:
-                        print(f"     [{'com' if regra else 'sem'}] {caso['pedido']} · {', '.join(invs)} · «{nome}» · {frase[:230]}")
+                        print(f"     {caso['pedido']} · {', '.join(invs)} · «{nome}» · {frase[:230]}")
         por_caso.append((caso["pedido"], mas))
     return total, com_invencao, pecas_inventadas, por_caso, rotulos
 
@@ -254,19 +256,12 @@ async def principal():
     if "--todos" in sys.argv:
         await medir_todos()
         return
-    resultados = {}
-    for regra in (False, True):
-        if (regra and "--so-sem" in sys.argv) or (not regra and "--so-com" in sys.argv):
-            continue
-        resultados[regra] = await medir(regra)
+    total, mas, pecas, por_caso, rotulos = await medir()
     print()
-    for regra, (total, mas, pecas, por_caso, rotulos) in resultados.items():
-        print(f"{'COM' if regra else 'SEM'} a regra: {mas} de {total} respostas atribuem a uma peça o que o cartão não diz "
-              f"({pecas} peças) · {rotulos} copiam o rótulo «Aspeto na fotografia»")
-    nomes = [c["pedido"] for c in casos.CASOS]
-    for n, nome in enumerate(nomes):
-        linha = " · ".join(f"{'com' if r else 'sem'} {resultados[r][3][n][1]}/{VEZES}" for r in resultados)
-        print(f"   {linha} · {nome}")
+    print(f"{mas} de {total} respostas atribuem a uma peça o que o cartão não diz "
+          f"({pecas} peças) · {rotulos} copiam o rótulo «Aspeto na fotografia»")
+    for nome, quantas in por_caso:
+        print(f"   {quantas}/{VEZES} · {nome}")
 
 
 asyncio.run(principal())

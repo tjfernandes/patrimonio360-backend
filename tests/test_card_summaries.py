@@ -121,7 +121,7 @@ class TestDraftWithSummaries(_Base):
         self.assertIn("nunca com o gerúndio", sentence)
         self.assertIn("não fales da visita virtual", sentence)
         self.assertTrue(sentence.endswith('Responde só com JSON: {"frase": "..."}\n\nFICHA:\nFICHA-DE-TESTE'))
-        # pergunta pelo aspeto: o pedido não vai, nem a instrução que fala dele (CHAT_VISUAL_ANSWER_RULE)
+        # pergunta pelo aspeto: o pedido não vai, nem a instrução que fala dele
         visual = build_draft_sentence_prompt(user_message=None, card="x", card_summary=True)
         self.assertNotIn("O visitante pediu", visual)
         self.assertNotIn("o pedido", visual)

@@ -269,7 +269,7 @@ def build_author_only_prompt(*, message: str, words: str) -> str:
 
 
 def build_visual_request_prompt(*, message: str) -> str:
-    """O visitante descreve as peças pelo aspeto? (CHAT_VISUAL_INTENT_MODEL)
+    """O visitante descreve as peças pelo aspeto?
 
     Só a resposta A liga o ramo visual da pesquisa (legendas das fotografias),
     e só é perguntado quando as regras de retrieval/visual_intent.py não viram
