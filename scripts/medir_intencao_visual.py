@@ -1,4 +1,4 @@
-"""Mede build_visual_request_prompt com o modelo de pré-processamento real (CHAT_VISUAL_INTENT_MODEL).
+"""Mede build_visual_request_prompt com o modelo de pré-processamento real.
 
   python scripts/medir_intencao_visual.py [x3]
 Corre da raiz do repositório, com o .env do modelo de pré-processamento. Diz, para os casos de

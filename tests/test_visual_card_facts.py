@@ -1,6 +1,6 @@
-"""Perguntas pelo aspeto: o que as legendas dizem vai nos cartões (CHAT_VISUAL_CARD_FACTS),
+"""Perguntas pelo aspeto: o que as legendas dizem vai nos cartões,
 as peças que só as legendas encontraram entram na escolha (CHAT_VISUAL_CARD_CANDIDATES)
-e o modelo de pré-processamento diz se o pedido é visual (CHAT_VISUAL_INTENT_MODEL).
+e o modelo de pré-processamento diz se o pedido é visual.
 
     python -m unittest tests.test_visual_card_facts
 """
@@ -93,13 +93,11 @@ class _TwoLLM:
 
 
 class TestVisualCardFacts(_Base):
-    def _search_service(self, llm, pre, *, facts=True, extra=2, visual=True, gateway=None, candidates=0,
-                        answer_rule=False) -> ChatService:
+    def _search_service(self, llm, pre, *, extra=2, visual=True, gateway=None, candidates=0) -> ChatService:
         settings = self._settings(
-            CHAT_VISUAL_ANSWER_RULE=answer_rule,
             CHAT_PRESELECT_CARDS_CANDIDATES=candidates, CHAT_COMPACT_ANSWER_CONTEXT=True,
             CHAT_ROUTER_MODE="deterministic", CHAT_STREAM_FINAL_ANSWER=False, CHAT_RETRIEVAL_RESULTS_PAGE_SIZE=4,
-            CAPTION_TEXT_INDEX="caps", CHAT_VISUAL_CARD_FACTS=facts, CHAT_VISUAL_CARD_CANDIDATES=extra,
+            CAPTION_TEXT_INDEX="caps", CHAT_VISUAL_CARD_CANDIDATES=extra,
         )
         service = self._service(settings, llm=llm)
         service.preprocess_llm_service = pre
@@ -169,7 +167,7 @@ class TestVisualCardFacts(_Base):
         # com a regra das perguntas pelo aspeto o modelo final não vê o pedido: aqui tem de o ver
         reply = {"o_que_pede": "quem fez a Gratidão", "pede": "uma peça concreta", "cartoes": ["doc_3"]}
         llm, pre = _FinalLLM("Foi Machado de Castro."), _TwoLLM(reply, {"doc_1": "não", "doc_2": "não"})
-        self._ask(self._search_service(llm, pre, answer_rule=True), "Quem fez a Gratidão?")
+        self._ask(self._search_service(llm, pre), "Quem fez a Gratidão?")
         prompt = llm.prompts[0]
         self.assertIn("Quem fez a Gratidão?", prompt)
         self.assertNotIn("Não vês o que ele escreveu", prompt)
@@ -184,7 +182,7 @@ class TestVisualCardFacts(_Base):
 
     def test_answer_rule_hides_the_request_from_the_final_model(self) -> None:
         llm, pre = _FinalLLM("Encontrei estas peças."), _TwoLLM({"cartoes": ["doc_2"]}, {"doc_1": "sim"})
-        self._ask(self._search_service(llm, pre, answer_rule=True))
+        self._ask(self._search_service(llm, pre))
         prompt = llm.prompts[0]
         self.assertNotIn("estatuas brancas", prompt)
         self.assertNotIn("PEDIDO INTERPRETADO", prompt)
@@ -198,10 +196,8 @@ class TestVisualCardFacts(_Base):
 
     def test_answer_rule_only_when_the_cards_carry_the_look(self) -> None:
         cases = (
-            dict(answer_rule=False),                                   # flag desligada
-            dict(answer_rule=True, visual=False),                      # pesquisa que não é visual
-            dict(answer_rule=True, facts=False),                       # sem o aspeto nos cartões
-            dict(answer_rule=True, gateway=_CaptionGateway(structs={})),  # legendas em falta
+            dict(visual=False),                                        # pesquisa que não é visual
+            dict(gateway=_CaptionGateway(structs={})),                 # legendas em falta
         )
         for kwargs in cases:
             with self.subTest(**{k: v for k, v in kwargs.items() if k != "gateway"}):
@@ -212,7 +208,7 @@ class TestVisualCardFacts(_Base):
 
     def test_answer_rule_in_english(self) -> None:
         llm, pre = _FinalLLM("I found these objects."), _TwoLLM({"cartoes": ["doc_2"]}, {"doc_1": "sim"})
-        service = self._search_service(llm, pre, answer_rule=True)
+        service = self._search_service(llm, pre)
         request = self._request("find white statues", museum_slug="mnaa", museum_id="mnaa",
                                 museum_name="Museu Nacional de Arte Antiga", language="en")
         asyncio.run(service.handle_message(request))
@@ -261,16 +257,6 @@ class TestVisualCardFacts(_Base):
         self.assertNotIn("Danaide", pre.pick_prompts[-1])
         self.assertEqual([a.artifact_id for a in response.artifact_results], ["c1", "c2"])
 
-    def test_flag_off_keeps_the_cards_as_they_were(self) -> None:
-        llm, pre = _FinalLLM("Encontrei."), _TwoLLM({"cartoes": ["doc_1"]}, {"doc_1": "sim"})
-        service = self._search_service(llm, pre, facts=False)
-        response = self._ask(service)
-        self.assertEqual(service.opensearch_gateway.caption_calls, [])
-        self.assertEqual(pre.pick_prompts, [])
-        self.assertNotIn("Aspeto na fotografia", pre.card_prompts[-1])
-        self.assertNotIn("Aspeto na fotografia", llm.prompts[0])
-        self.assertEqual([a.artifact_id for a in response.artifact_results], ["d1"])
-
     def test_search_that_is_not_visual_never_reads_the_captions(self) -> None:
         llm, pre = _FinalLLM("Encontrei."), _TwoLLM({"cartoes": ["doc_1"]}, {"doc_1": "sim"})
         service = self._search_service(llm, pre, visual=False)
@@ -316,8 +302,8 @@ class TestVisualFactsLine(_Base):
 
 
 class TestVisualIntentFromModel(_Base):
-    def _decide(self, reply, *, flag=True):
-        service = self._service(self._settings(CHAT_VISUAL_INTENT_MODEL=flag))
+    def _decide(self, reply):
+        service = self._service(self._settings())
         service.preprocess_llm_service = pre = _PreLLM(reply)
         decision = asyncio.run(service._visual_intent_from_model(message="pinturas com barcos", conversation_id="c", query_id="q"))
         return decision, pre
@@ -342,11 +328,6 @@ class TestVisualIntentFromModel(_Base):
             with self.subTest(reply=reply):
                 self.assertIsNone(self._decide(reply)[0])
 
-    def test_flag_off_never_asks(self) -> None:
-        decision, pre = self._decide({"resposta": "A"}, flag=False)
-        self.assertIsNone(decision)
-        self.assertEqual(pre.prompts, [])
-
     def test_rules_first_and_the_model_only_when_they_say_no(self) -> None:
         calls = []
 
@@ -355,8 +336,8 @@ class TestVisualIntentFromModel(_Base):
                 calls.append(kwargs)
                 return "fundido"
 
-        def run(query, message, reply, flag=True):
-            service = self._service(self._settings(MULTIMODAL_RETRIEVAL_MODE="intent", CHAT_VISUAL_INTENT_MODEL=flag))
+        def run(query, message, reply):
+            service = self._service(self._settings(MULTIMODAL_RETRIEVAL_MODE="intent"))
             service.preprocess_llm_service = pre = _PreLLM(reply)
             service._multimodal_text_retrieval = _Retrieval()
             outcome = asyncio.run(service._maybe_fuse_text_to_image(
@@ -374,8 +355,6 @@ class TestVisualIntentFromModel(_Base):
         self.assertEqual(calls[-1]["query_text"], "quadros barcos")
         outcome, _ = run("obras de Bosch", "há obras de Bosch?", {"resposta": "B"})
         self.assertIsNone(outcome)
-        outcome, pre = run("quadros barcos", "há quadros com barcos?", {"resposta": "A"}, flag=False)
-        self.assertEqual((outcome, pre.prompts), (None, []))
 
 
 class TestAnswerAllCards(_Base):

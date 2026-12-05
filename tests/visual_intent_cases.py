@@ -1,4 +1,4 @@
-"""Casos da intenção visual pelo modelo de pré-processamento (CHAT_VISUAL_INTENT_MODEL).
+"""Casos da intenção visual pelo modelo de pré-processamento.
 
 O modelo só é consultado quando as regras de app/services/retrieval/visual_intent.py
 não veem sinal visual. VISUAIS são pedidos que descrevem o aspeto das peças e

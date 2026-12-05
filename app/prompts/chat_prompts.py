@@ -400,7 +400,7 @@ def build_draft_sentence_prompt(
     *, user_message: str | None, card: str, language: str | None = None, card_summary: bool = False
 ) -> str:
     """A frase muito breve de uma peça, só com a ficha dela (`card`, um cartão compacto).
-    `user_message` None: sem o pedido (pergunta pelo aspeto, ver CHAT_VISUAL_ANSWER_RULE).
+    `user_message` None: sem o pedido (pergunta pelo aspeto, com o aspeto no cartão).
     `card_summary`: a frase vai no cartão da peça e não numa lista do texto (CHAT_CARD_SUMMARIES)."""
     if card_summary:
         return _card_summary_prompt(user_message=user_message, card=card, language=language)
@@ -554,7 +554,7 @@ _SELECTED_CARDS_SENTENCE_EN = (
     "Only the cards you list at the end of the answer stay visible in the interface; you may say how many "
     "objects really match the request. "
 )
-# Pergunta pelo aspeto (CHAT_VISUAL_ANSWER_RULE): quando os cartões levam a linha
+# Pergunta pelo aspeto (`visual_answer_rule`): quando os cartões levam a linha
 # «Aspeto na fotografia», a AMÁLIA dizia de cada peça o que o visitante tinha
 # pedido, mesmo sem o cartão o dizer («um colar subtil» numa mulher só com
 # brincos; «embora o cartão não especifique, sugere um colar de pérolas»). Com a

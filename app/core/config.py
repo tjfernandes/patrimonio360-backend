@@ -339,30 +339,27 @@ class Settings(BaseSettings):
     # Perguntas pelo aspeto («estátuas brancas», «peças com cavalos»), 2026-11-19.
     # As fichas quase nunca dizem a cor nem o que se vê (no MNAA, 293 das 299
     # esculturas não têm material), e o modelo que escolhe os cartões só via as
-    # fichas: rejeitava tudo. Cada flag é independente e, desligada, nada muda.
-    # CHAT_VISUAL_CARD_FACTS: numa pesquisa em que o ramo das legendas trouxe
-    # peças, os cartões dados ao modelo de pré-processamento e à AMÁLIA levam
-    # uma linha «Aspeto na fotografia: …» com o que a legenda da peça diz
-    # (objeto, materiais, cores, motivos, forma).
-    CHAT_VISUAL_CARD_FACTS: bool = False
-    # Com CHAT_VISUAL_CARD_FACTS: quantas peças que só o ramo das legendas
+    # fichas: rejeitava tudo. Hoje:
+    # - numa pesquisa em que o ramo das legendas trouxe peças, os cartões dados
+    #   ao modelo de pré-processamento e à AMÁLIA levam uma linha «Aspeto na
+    #   fotografia: …» com o que a legenda da peça diz (objeto, materiais,
+    #   cores, motivos, forma);
+    # - quando as regras (retrieval/visual_intent.py) não veem sinal visual, o
+    #   modelo de pré-processamento diz se o visitante descreve as peças pelo
+    #   aspeto (build_visual_request_prompt); se sim, o ramo visual corre. As
+    #   regras que já acertam continuam a mandar;
+    # - quando os cartões da resposta levam o aspeto, a AMÁLIA não recebe o
+    #   texto do pedido: só lhe é dito que o visitante descreveu o aspeto das
+    #   peças e que deve dizer o que cada cartão mostra. Com o pedido à vista,
+    #   atribuía a cada peça o que o visitante pediu («um colar subtil» numa
+    #   mulher só com brincos): 21 de 70 respostas, contra 4 de 70 sem ele.
+    # Quantas peças que só o ramo das legendas
     # encontrou são também julgadas, pela ordem das legendas. Na fusão ficam atrás
     # de todas as do texto e nunca chegavam a ser vistas. São julgadas à parte,
     # só pelo aspeto (build_visual_pick_prompt, «sim» ou «não» por peça), em
     # paralelo com a pré-seleção, e as aceites juntam-se aos cartões escolhidos.
     # Com 20, a pergunta demora cerca de 1,5 s.
     CHAT_VISUAL_CARD_CANDIDATES: int = 0
-    # CHAT_VISUAL_INTENT_MODEL: quando as regras (retrieval/visual_intent.py)
-    # não veem sinal visual, o modelo de pré-processamento diz se o visitante
-    # descreve as peças pelo aspeto (build_visual_request_prompt); se sim, o
-    # ramo visual corre. As regras que já acertam continuam a mandar.
-    CHAT_VISUAL_INTENT_MODEL: bool = False
-    # CHAT_VISUAL_ANSWER_RULE: quando os cartões da resposta levam o aspeto, a
-    # AMÁLIA não recebe o texto do pedido: só lhe é dito que o visitante descreveu
-    # o aspeto das peças e que deve dizer o que cada cartão mostra. Com o pedido à
-    # vista, atribuía a cada peça o que o visitante pediu («um colar subtil» numa
-    # mulher só com brincos): 21 de 70 respostas, contra 4 de 70 sem ele.
-    CHAT_VISUAL_ANSWER_RULE: bool = False
 
     @field_validator("CAPTION_TEXT_MODE")
     @classmethod

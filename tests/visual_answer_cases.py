@@ -1,4 +1,4 @@
-"""Casos da resposta a perguntas pelo aspeto (CHAT_VISUAL_ANSWER_RULE).
+"""Casos da resposta a perguntas pelo aspeto (a AMÁLIA não vê o texto do pedido).
 
 Cada caso é um pedido real do MNAA com os cartões que a pesquisa mostrou a
 2026-11-19 (n.º de inventário). «grupos» são as coisas que o pedido nomeia,
