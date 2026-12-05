@@ -16,9 +16,6 @@ from app.services.chat_service import ChatService  # noqa: E402
 from app.services.embeddings import EmbeddingProvider, QwenTextEmbedder  # noqa: E402
 from app.services.opensearch_client import LEXICAL_METADATA_FIELDS, OpenSearchGateway  # noqa: E402
 
-FLAGS = ("CHAT_RETRIEVAL_QUERY_INSTRUCTION", "CHAT_RETRIEVAL_LEXICAL_METADATA_FIELDS", "CHAT_RETRIEVAL_KNN_PREFILTER")
-
-
 def _walk(node, key):
     found = []
 
@@ -42,20 +39,9 @@ def _body(filters=None, **flags):
                                      lexical_query="machado castro", query_embedding=[0.1, 0.2], top_k=8, filters=filters or {}, sort={})
 
 
-class TestFlagsDefaultOff(unittest.TestCase):
-    def test_all_off(self) -> None:
-        settings = Settings(_env_file=None)
-        for flag in FLAGS:
-            self.assertIs(getattr(settings, flag), False, flag)
-
-
 class TestKnnPrefilter(unittest.TestCase):
-    def test_off_the_knn_has_no_filter(self) -> None:
-        (spec,) = [s["text_embedding"] for s in _walk(_body(), "knn")]
-        self.assertNotIn("filter", spec)
-
-    def test_on_the_museum_filter_goes_inside_the_knn(self) -> None:
-        body = _body(CHAT_RETRIEVAL_KNN_PREFILTER=True)
+    def test_the_museum_filter_goes_inside_the_knn(self) -> None:
+        body = _body()
         (spec,) = [s["text_embedding"] for s in _walk(body, "knn")]
         self.assertIn({"term": {"museum_id": "mnaa"}}, spec["filter"]["bool"]["filter"])
         # o filtro de fora mantém-se: o ramo lexical e a fusão continuam a contar com ele
@@ -63,8 +49,8 @@ class TestKnnPrefilter(unittest.TestCase):
         self.assertIn({"term": {"museum_id": "mnaa"}}, knn_branch["filter"])
         self.assertEqual(spec["k"], 1000)
 
-    def test_on_the_era_filter_goes_inside_too(self) -> None:
-        body = _body(filters={"_temporal_interval": {"start_year": 1400, "end_year": 1499}}, CHAT_RETRIEVAL_KNN_PREFILTER=True)
+    def test_the_era_filter_goes_inside_too(self) -> None:
+        body = _body(filters={"_temporal_interval": {"start_year": 1400, "end_year": 1499}})
         (spec,) = [s["text_embedding"] for s in _walk(body, "knn")]
         outer = body["query"]["hybrid"]["queries"][0]["bool"]["filter"]
         self.assertEqual(spec["filter"]["bool"]["filter"], outer)
@@ -76,15 +62,8 @@ class TestLexicalMetadataFields(unittest.TestCase):
     def _clauses(body):
         return [m for m in _walk(body, "multi_match") if m["query"] == "machado castro"]
 
-    def test_off_only_title_and_description(self) -> None:
+    def test_author_category_material_and_production_center(self) -> None:
         clauses = self._clauses(_body())
-        self.assertEqual(len(clauses), 3)
-        for clause in clauses:
-            self.assertTrue(all(f.startswith(("title.", "description.")) for f in clause["fields"]), clause["fields"])
-        self.assertEqual([c["type"] for c in clauses], ["best_fields", "phrase", "best_fields"])
-
-    def test_on_author_category_material_and_production_center(self) -> None:
-        clauses = self._clauses(_body(CHAT_RETRIEVAL_LEXICAL_METADATA_FIELDS=True))
         self.assertEqual(len(clauses), 3)
         for clause in clauses:
             for field in LEXICAL_METADATA_FIELDS:
@@ -92,15 +71,15 @@ class TestLexicalMetadataFields(unittest.TestCase):
             self.assertTrue(any(f.startswith("title.no_stem") for f in clause["fields"]))
         self.assertTrue(any(f.startswith("creators.text") for f in LEXICAL_METADATA_FIELDS))
 
-    def test_on_the_all_words_clause_may_spread_over_fields(self) -> None:
-        strict = [c for c in self._clauses(_body(CHAT_RETRIEVAL_LEXICAL_METADATA_FIELDS=True)) if c.get("operator") == "and"]
+    def test_the_all_words_clause_may_spread_over_fields(self) -> None:
+        strict = [c for c in self._clauses(_body()) if c.get("operator") == "and"]
         self.assertEqual([c["type"] for c in strict], ["cross_fields"])
         self.assertEqual(strict[0]["boost"], 5)
 
     def test_constants_are_not_mutated_between_calls(self) -> None:
-        _body(CHAT_RETRIEVAL_LEXICAL_METADATA_FIELDS=True)
+        _body()
         clauses = self._clauses(_body())
-        self.assertTrue(all(len(c["fields"]) == 2 for c in clauses))
+        self.assertTrue(all(len(c["fields"]) == 2 + len(LEXICAL_METADATA_FIELDS) for c in clauses))
 
 
 class _FakeModel:
@@ -176,17 +155,6 @@ class _Gateway:
         return []
 
 
-class _OldEmbedder:
-    """Um embedder como os dos outros testes, sem o parâmetro novo."""
-
-    def __init__(self) -> None:
-        self.calls: list[str] = []
-
-    async def embed_text(self, text):
-        self.calls.append(text)
-        return [0.1, 0.2]
-
-
 class _NewEmbedder:
     def __init__(self) -> None:
         self.calls: list[tuple[str, bool]] = []
@@ -215,14 +183,9 @@ class TestChatSearchUsesTheInstruction(unittest.TestCase):
         return asyncio.run(service._retrieve_context(museum_slug="mnaa", museum_id="mnaa", query=message, filters={}, sort={},
                                                      result_window_size=8, inventory_query=message))
 
-    def test_off_the_call_is_the_old_one(self) -> None:
-        embedder = _OldEmbedder()
-        self._retrieve(_service(embedder))
-        self.assertEqual(embedder.calls, ["Há obras de Machado de Castro?"])
-
-    def test_on_the_question_is_embedded_as_a_query(self) -> None:
+    def test_the_question_is_embedded_as_a_query(self) -> None:
         embedder = _NewEmbedder()
-        self._retrieve(_service(embedder, CHAT_RETRIEVAL_QUERY_INSTRUCTION=True))
+        self._retrieve(_service(embedder))
         self.assertEqual(embedder.calls, [("Há obras de Machado de Castro?", True)])
 
 

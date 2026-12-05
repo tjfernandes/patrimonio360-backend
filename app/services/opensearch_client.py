@@ -32,9 +32,9 @@ NO_STEM_OR_FIELDS = [
     "description.no_stem^1",
 ]
 
-# CHAT_RETRIEVAL_LEXICAL_METADATA_FIELDS: o autor, a categoria, o material e o
-# centro de fabrico entram nas três cláusulas lexicais. Sem isto, «obras de
-# Machado de Castro» só encontrava fichas com o nome no título ou na descrição.
+# O autor, a categoria, o material e o centro de fabrico entram nas três
+# cláusulas lexicais. Só com o título e a descrição, «obras de Machado de
+# Castro» só encontrava fichas com o nome num dos dois.
 LEXICAL_METADATA_FIELDS = [
     "creators.text^8",
     "category.text^2",
@@ -1094,15 +1094,12 @@ class OpenSearchGateway:
 
         if query_embedding and retrieval_mode != "bm25_only":
             knn_spec: dict[str, Any] = {"vector": query_embedding, "k": knn_k}
-            # Lista fechada de peças (Tesouros Nacionais): o filtro vai dentro do
-            # kNN (filtragem eficiente do lucene) para os vizinhos serem
-            # procurados só entre elas. Fora disso, o kNN fica como estava: os
-            # 1000 vizinhos do índice inteiro, filtrados depois.
-            # CHAT_RETRIEVAL_KNN_PREFILTER: o mesmo para qualquer filtro (o do
-            # museu está sempre presente). Sem isto, os 1000 vizinhos de uma
-            # pergunta podem ser todos de outros museus e o ramo fica vazio.
-            knn_prefilter = bool(getattr(self.settings, "CHAT_RETRIEVAL_KNN_PREFILTER", False))
-            if (knn_prefilter or isinstance((filters or {}).get("artifact_id"), list)) and filter_clauses:
+            # Os filtros (o do museu está sempre presente; a época, a visita, uma
+            # lista fechada de peças) vão dentro do kNN, pela filtragem eficiente
+            # do lucene: os 1000 vizinhos procuram-se já entre as peças que
+            # contam. Filtrados só depois, os 1000 vizinhos de uma pergunta podiam
+            # ser todos de outros museus e o ramo ficava vazio.
+            if filter_clauses:
                 knn_spec["filter"] = {"bool": {"filter": filter_clauses}}
             knn_query: dict[str, Any] = {"knn": {"text_embedding": knn_spec}}
             if filter_clauses or in_tour_boost_clause:
@@ -1121,22 +1118,16 @@ class OpenSearchGateway:
             lexical_query=lexical_query_value,
         )
         if lexical_query_value and not embedding_only:
-            metadata_fields = (
-                LEXICAL_METADATA_FIELDS
-                if getattr(self.settings, "CHAT_RETRIEVAL_LEXICAL_METADATA_FIELDS", False)
-                else []
-            )
             lexical_bool_query: dict[str, Any] = {
                 "bool": {
                     "should": [
                         {
                             "multi_match": {
                                 "query": lexical_query_value,
-                                "fields": NO_STEM_AND_FIELDS + metadata_fields,
-                                # com os campos da ficha, as palavras podem
-                                # repartir-se por campos («cadeira» na categoria,
-                                # «mogno» no material)
-                                "type": "cross_fields" if metadata_fields else "best_fields",
+                                "fields": NO_STEM_AND_FIELDS + LEXICAL_METADATA_FIELDS,
+                                # as palavras podem repartir-se pelos campos da
+                                # ficha («cadeira» na categoria, «mogno» no material)
+                                "type": "cross_fields",
                                 "operator": "and",
                                 "boost": 5,
                             }
@@ -1144,7 +1135,7 @@ class OpenSearchGateway:
                         {
                             "multi_match": {
                                 "query": lexical_query_value,
-                                "fields": NO_STEM_PHRASE_FIELDS + metadata_fields,
+                                "fields": NO_STEM_PHRASE_FIELDS + LEXICAL_METADATA_FIELDS,
                                 "type": "phrase",
                                 "boost": 4,
                             }
@@ -1152,7 +1143,7 @@ class OpenSearchGateway:
                         {
                             "multi_match": {
                                 "query": lexical_query_value,
-                                "fields": NO_STEM_OR_FIELDS + metadata_fields,
+                                "fields": NO_STEM_OR_FIELDS + LEXICAL_METADATA_FIELDS,
                                 "type": "best_fields",
                                 "operator": "or",
                                 "minimum_should_match": "2<75%",

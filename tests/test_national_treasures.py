@@ -217,7 +217,7 @@ class _Gateway:
 
 
 class _Embedder:
-    async def embed_text(self, _text):
+    async def embed_text(self, _text, **_kwargs):
         return [0.1, 0.2]
 
 
@@ -298,11 +298,12 @@ class TestQueryBody(unittest.TestCase):
         self.assertIn({"terms": {"artifact_id": ["a-1874", "a-2"]}}, clauses)
         self.assertIn({"term": {"museum_id": "mnaa"}}, clauses)
 
-    def test_other_searches_keep_the_old_knn(self) -> None:
+    def test_other_searches_filter_inside_the_knn_too(self) -> None:
+        # os filtros vão sempre dentro do kNN: o do museu está sempre presente
         for filters in ({}, {"in_tour": True}):
             specs = self._knn_specs(self._body(filters))
             self.assertTrue(specs)
-            self.assertNotIn("filter", specs[0])
+            self.assertIn({"term": {"museum_id": "mnaa"}}, specs[0]["filter"]["bool"]["filter"])
 
 
 class TestSearch(unittest.TestCase):

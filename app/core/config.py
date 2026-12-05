@@ -124,19 +124,6 @@ class Settings(BaseSettings):
     # F11: retira da resposta os rótulos dos cartões copiados à letra
     # («(Tesouro Nacional: sim)», «Na visita virtual: não»), como já se faz a [doc_N].
     CHAT_STRIP_CARD_LABELS: bool = False
-    # --- Pesquisa do chat, Bloco B (docs/pesquisa-bloco-b.md) ---
-    # F5: a pergunta de texto é embebida com a instrução «query» do
-    # Qwen3-Embedding (o modelo distingue pergunta de documento; o índice foi
-    # embebido como documento e a pergunta também o era). Só a pesquisa de texto
-    # do chat; percursos e pesquisa por imagem ficam como estão.
-    CHAT_RETRIEVAL_QUERY_INSTRUCTION: bool = False
-    # F4: o ramo lexical passa a procurar também no autor, na categoria, no
-    # material e no centro de fabrico (só título e descrição até aqui). A
-    # cláusula que exige todas as palavras deixa de as exigir no mesmo campo.
-    CHAT_RETRIEVAL_LEXICAL_METADATA_FIELDS: bool = False
-    # F6: os filtros (museu, época, visita) vão dentro do kNN, para os 1000
-    # vizinhos serem procurados já dentro do museu e não no índice dos sete.
-    CHAT_RETRIEVAL_KNN_PREFILTER: bool = False
     # --- Pesquisa do chat, Bloco C (docs/pesquisa-bloco-c.md) ---
     # O modelo de pré-processamento lê cada mensagem de texto com a conversa
     # anterior e devolve a língua, se é um seguimento e o pedido reescrito por
@@ -481,8 +468,8 @@ class Settings(BaseSettings):
     # devolva zero resultados fica como estava (baseline).
     CAPTION_TEXT_UNCOVERED_MUSEUM_T2I: bool = False
     # A pergunta escrita é embebida com a instrução «query» do Qwen3-Embedding
-    # antes de ir às legendas, como já acontece no ramo das fichas
-    # (CHAT_RETRIEVAL_QUERY_INSTRUCTION). Desligada, vai sem instrução, como na
+    # antes de ir às legendas, como acontece sempre no ramo das fichas.
+    # Desligada, vai sem instrução, como na
     # variante medida a 2026-09-30.
     CAPTION_TEXT_QUERY_INSTRUCTION: bool = False
     # Perguntas pelo aspeto («estátuas brancas», «peças com cavalos»), 2026-11-19.

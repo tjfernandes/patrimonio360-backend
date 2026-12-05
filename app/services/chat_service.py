@@ -10324,10 +10324,8 @@ class ChatService:
 
         if self.settings.CHAT_USE_QUERY_EMBEDDINGS:
             try:
-                if getattr(self.settings, "CHAT_RETRIEVAL_QUERY_INSTRUCTION", False):
-                    query_embedding = await self.embedding_provider.embed_text(embedding_query, as_query=True)
-                else:
-                    query_embedding = await self.embedding_provider.embed_text(embedding_query)
+                # com a instrução «query» do modelo de embeddings: o índice foi embebido como documento
+                query_embedding = await self.embedding_provider.embed_text(embedding_query, as_query=True)
             except NotImplementedError:
                 log_event(
                     logger,
