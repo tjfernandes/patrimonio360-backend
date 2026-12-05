@@ -166,7 +166,7 @@ Dependem da máquina, de um serviço ou de se querer mais ou menos registo. Não
 | `MULTIVIEW_SAVE_LAST_VIEWS` | ligada | ligada |  |
 | `QUERY_LOG_ENABLED` | ligada | ligada |  |
 | `POINT_AND_ASK_ENABLED` | desligada | ligada | Precisa do SAM 3 na GPU. |
-| `POINT_VERIFY_ENABLED` | desligada | ligada | Precisa de um modelo de visão; desligada desde 2026-12-05. |
+| `POINT_VERIFY_ENABLED` | desligada | ligada | Precisa do modelo de visão (vLLM na :8005, `deploy/vlm/amalia_vlm.sh`). |
 | `SPEECH_STT_ENABLED` | desligada | ligada | Precisa do modelo de ditado. |
 | `RERANKER_PREFER_BF16` | ligada | ligada |  |
 

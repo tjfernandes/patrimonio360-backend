@@ -304,16 +304,14 @@ class TestVisualIntentFromModel(_Base):
             with self.subTest(reply=reply):
                 self.assertIsNone(self._decide(reply)[0])
 
-    def test_the_question_goes_in_the_system_message_with_what_is_asked_first(self) -> None:
-        # a forma para a AMÁLIA: a pergunta e as letras na mensagem de sistema, e «o que pede» antes da letra
-        decision, pre = self._decide({"o_que_pede": "pinturas em que se veem barcos", "resposta": "A"})
+    def test_the_question_is_yes_or_no_and_only_yes_turns_the_visual_branch_on(self) -> None:
+        # a forma para a AMÁLIA: «sim ou não» na mensagem de sistema, com o critério do pedido dito antes
+        decision, pre = self._decide({"o_que_pede": "pinturas em que se veem barcos", "resposta": "Sim"})
         self.assertTrue(decision.use_visual)
         self.assertEqual(pre.prompts[0].user, "Mensagem de um visitante do museu:\n«pinturas com barcos»")
-        self.assertIn("A) pelo aspeto: descreve o que se vê na peça", pre.prompts[0].system)
-        self.assertTrue(pre.prompts[0].system.endswith('{"o_que_pede": "em poucas palavras, o que a mensagem pede", "resposta": "A", "B" ou "C"}'))
-        # «sim» também liga (foi a resposta de uma redação medida a 2026-12-05); o resto não
-        self.assertTrue(self._decide({"resposta": "Sim"})[0].use_visual)
-        for reply in ({"o_que_pede": "pelo autor", "resposta": "B"}, {"resposta": "não"}, {"resposta": "talvez"}, {"resposta": ""}):
+        self.assertIn("A mensagem descreve o ASPETO das peças", pre.prompts[0].system)
+        self.assertTrue(pre.prompts[0].system.endswith('"resposta": "sim" ou "não"}'))
+        for reply in ({"o_que_pede": "pelo autor", "resposta": "não"}, {"resposta": "talvez"}, {"resposta": ""}):
             with self.subTest(reply=reply):
                 self.assertIsNone(self._decide(reply)[0])
 
