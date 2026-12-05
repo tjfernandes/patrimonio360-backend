@@ -55,7 +55,7 @@ class TestGateway(unittest.TestCase):
 
 class TestReply(_Base):
     def _service_with(self, gateway):
-        settings = self._settings(CHAT_DETERMINISTIC_SMALLTALK=True)
+        settings = self._settings()
         service = self._service(settings)      # _FailingLLM: o LLM nunca pode ser chamado
         service.opensearch_gateway = gateway
         return service

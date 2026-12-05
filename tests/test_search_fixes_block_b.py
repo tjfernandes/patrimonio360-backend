@@ -34,7 +34,7 @@ def _walk(node, key):
 
 
 def _body(filters=None, **flags):
-    gateway = OpenSearchGateway(Settings(_env_file=None, OPENSEARCH_INDEX_ARTIFACT="arts", CHAT_LAY_VOCABULARY_EXPANSION=False, **flags))
+    gateway = OpenSearchGateway(Settings(_env_file=None, OPENSEARCH_INDEX_ARTIFACT="arts", **flags))
     return gateway._build_query_body(museum_slug="mnaa", museum_id="mnaa", query_text="obras de machado de castro",
                                      lexical_query="machado castro", query_embedding=[0.1, 0.2], top_k=8, filters=filters or {}, sort={})
 
@@ -167,7 +167,7 @@ class _NewEmbedder:
 def _service(embedder, **flags) -> ChatService:
     service = object.__new__(ChatService)
     base = dict(_env_file=None, QUERY_LOG_ENABLED=False, BACKEND_LOG_ENABLED=False, CHAT_ENABLE_LLM_LEXICAL_QUERY=False,
-                CHAT_LAY_VOCABULARY_EXPANSION=False, CHAT_RETRIEVAL_TOP_K=8, CHAT_RETRIEVAL_RESULTS_PAGE_SIZE=8)
+                CHAT_RETRIEVAL_TOP_K=8, CHAT_RETRIEVAL_RESULTS_PAGE_SIZE=8)
     base.update(flags)
     service.settings = Settings(**base)
     service.opensearch_gateway = _Gateway()

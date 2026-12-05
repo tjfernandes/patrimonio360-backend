@@ -118,7 +118,7 @@ class _Base(unittest.TestCase):
             (poi_dir / f"panorama-overlays-inventory-{museum}.json").write_text(json.dumps(poi), encoding="utf-8")
         self.tour_locations_path = str(poi_dir / "tour_locations.json")
         Path(self.tour_locations_path).write_text(json.dumps(self.TOUR_LOCATIONS, ensure_ascii=False), encoding="utf-8")
-        self.settings = self._settings(CHAT_DETERMINISTIC_SMALLTALK=True)
+        self.settings = self._settings()
         self.nav = TourNavigationService(self.settings)
 
     def _settings(self, **overrides) -> Settings:

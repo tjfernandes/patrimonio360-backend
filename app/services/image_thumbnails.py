@@ -1,4 +1,4 @@
-"""Miniaturas das imagens do acervo servidas com `?w=` (CHAT_IMAGE_THUMBNAILS).
+"""Miniaturas das imagens do acervo servidas com `?w=`.
 
 O widget mostra os resultados em mosaicos de ~240 px de largura, mas o backend
 servia sempre o original. Medido a 2026-09-16 sobre 60 imagens aleatórias das

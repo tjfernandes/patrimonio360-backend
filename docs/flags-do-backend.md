@@ -76,6 +76,13 @@ desse caminho. A classificação foi feita flag a flag, mas sem correr o backend
   pesquisa filtrada pela lista. No prompt final a opção `national_treasures` ficou: a pesquisa de texto liga-a
   sempre, e a pesquisa por imagem ou modelo 3D continua sem a regra, como estava.
 
+- **As otimizações rápidas de setembro** (5): `CHAT_DETERMINISTIC_SMALLTALK`, `CHAT_TEMPLATE_RESULTS_PAGE_REPLY`,
+  `CHAT_INVENTORY_GRAMMAR_V2`, `CHAT_IMAGE_THUMBNAILS` e `CHAT_LAY_VOCABULARY_EXPANSION` passaram a comportamento
+  fixo: a saudação pura responde sem router nem LLM, o «ver mais» responde com a frase de template, os números de
+  inventário reais («793 Mob MNSR») são reconhecidos, as imagens servem miniaturas com `?w=` e o vocabulário leigo
+  entra no ramo lexical. Com o «ver mais» por template saiu o caminho que pedia a frase ao LLM (o prompt e os dois
+  auxiliares que só ele usava).
+
 As contagens e as listas abaixo são as de 2026-12-05, antes destas saídas.
 
 ## 1. Passar a comportamento fixo (53)

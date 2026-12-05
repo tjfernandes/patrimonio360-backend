@@ -1,5 +1,5 @@
 {
-  "_descricao": "Expansão lexical direcional leigo -> catálogo (CHAT_LAY_VOCABULARY_EXPANSION). Uma regra dispara só nos museus indicados e quando cada grupo de all_of tem pelo menos um termo no pedido (texto sem acentos, por palavras). Acrescenta ao ramo lexical uma cláusula phrase por termo de expand; o ramo denso e a query original não mudam. Só entram termos confirmados no corpus congelado e com ganho medido em queries reais: docs/auditoria/plano/medicoes/vocabulario_leigo. Não são sinónimos: prato, bule, bacia e gomil continuam distintos.",
+  "_descricao": "Expansão lexical direcional leigo -> catálogo. Uma regra dispara só nos museus indicados e quando cada grupo de all_of tem pelo menos um termo no pedido (texto sem acentos, por palavras). Acrescenta ao ramo lexical uma cláusula phrase por termo de expand; o ramo denso e a query original não mudam. Só entram termos confirmados no corpus congelado e com ganho medido em queries reais: docs/auditoria/plano/medicoes/vocabulario_leigo. Não são sinónimos: prato, bule, bacia e gomil continuam distintos.",
   "rules": [
     {
       "id": "mnsr-sarcofago",

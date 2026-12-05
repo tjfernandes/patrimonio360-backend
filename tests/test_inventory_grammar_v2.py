@@ -1,7 +1,5 @@
-"""Quick win CHAT_INVENTORY_GRAMMAR_V2: números de inventário reais
-(«793 Mob MNSR», «MNAz 1 Az», «MJ_ES032/1») reconhecidos como fast-path.
-
-Com o flag desligado a saída tem de ser exatamente a histórica.
+"""A gramática dos números de inventário reais («793 Mob MNSR», «MNAz 1 Az»,
+«MJ_ES032/1»), reconhecidos como fast-path.
 
     python -m unittest tests.test_inventory_grammar_v2
 """
@@ -18,15 +16,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.services.chat_service import ChatService  # noqa: E402
 
 
-def _service(v2: bool) -> ChatService:
+def _service() -> ChatService:
     service = object.__new__(ChatService)
-    service.settings = SimpleNamespace(CHAT_INVENTORY_GRAMMAR_V2=v2)
+    service.settings = SimpleNamespace()
     return service
 
 
 class TestGrammarV2(unittest.TestCase):
     def setUp(self) -> None:
-        self.service = _service(True)
+        self.service = _service()
 
     def first(self, text: str) -> str | None:
         candidates = self.service._extract_inventory_candidates(text)
@@ -81,20 +79,13 @@ class TestGrammarV2(unittest.TestCase):
         self.assertIn("12", self.service._extract_inventory_candidates("objeto 12"))
 
 
-class TestGrammarV2Off(unittest.TestCase):
-    def test_flag_off_keeps_historical_output(self) -> None:
-        service = _service(False)
-        self.assertEqual(service._extract_inventory_candidates("793 Mob MNSR"), [])
-        self.assertEqual(service._extract_inventory_candidates("esta mesa 793 Mob MNSR, está em que lugar?"), [])
-        self.assertEqual(service._extract_inventory_candidates("MNSR 793 Mob"), ["mnsr 793", "mnsr793"])
-        self.assertEqual(service._extract_inventory_candidates("MNAz 1 Az"), ["mnaz 1", "mnaz1"])
-        self.assertEqual(service._extract_inventory_candidates("objeto 12"), ["12"])
-
-    def test_flag_on_is_superset_of_off(self) -> None:
-        on, off = _service(True), _service(False)
-        for text in ["MNSR 793 Mob", "MNAz 1 Az", "objeto 12", "MJ_ES032/1", "referência 1234"]:
-            for candidate in off._extract_inventory_candidates(text):
-                self.assertIn(candidate, on._extract_inventory_candidates(text), text)
+class TestHistoricalForms(unittest.TestCase):
+    def test_the_historical_forms_are_still_candidates(self) -> None:
+        # as formas que a leitura antiga dava continuam na lista, depois das canónicas
+        service = _service()
+        for text, forms in (("MNSR 793 Mob", ["mnsr 793", "mnsr793"]), ("MNAz 1 Az", ["mnaz 1", "mnaz1"]), ("objeto 12", ["12"])):
+            for form in forms:
+                self.assertIn(form, service._extract_inventory_candidates(text), text)
 
 
 if __name__ == "__main__":
