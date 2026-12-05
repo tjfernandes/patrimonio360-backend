@@ -146,7 +146,7 @@ class _Thinker:
 
 class TestDraft(_Base):
     def _draft(self, thinker: _Thinker, cards=CARDS, **kwargs) -> AnswerDraft:
-        service = self._service(self._settings(CHAT_COMPACT_ANSWER_CONTEXT=True, CHAT_UNTITLED_CARD_BY_INVENTORY=True, CHAT_IN_TOUR_FROM_NAVIGATION=True))
+        service = self._service(self._settings(CHAT_COMPACT_ANSWER_CONTEXT=True, CHAT_IN_TOUR_FROM_NAVIGATION=True))
         service.preprocess_llm_service = thinker
         return asyncio.run(service._draft_answer(user_message="esculturas de barro", cards=cards, language="pt", **kwargs))
 
@@ -219,9 +219,7 @@ class _FlowThinker(_Pre):
 
 class TestInTheSearch(_Flow):
     ALL = [f"doc_{n}" for n in range(1, 9)]
-    FLAGS = dict(CHAT_ANSWER_ALL_CARDS=True, CHAT_ANSWER_LIST_PLAN=True, CHAT_UNTITLED_CARD_BY_INVENTORY=True, CHAT_ANSWER_BOLD_NAMES=True,
-                 CHAT_TOUR_PRESENCE_ONLY_IF_ASKED=True, CHAT_STREAM_COMMITTED_LIST=True,
-                 CHAT_DRAFT_THEN_REWRITE=True)
+    FLAGS = dict(CHAT_DRAFT_THEN_REWRITE=True)
     DRAFT_LINES = [f"{n}. **Peça l{n}** – frase de Peça l{n}." for n in range(1, 9)]
     AUTHOR_OPENING = "O museu tem 19 peças de Gregório Lopes. Os cartões mostram as primeiras 8 (as restantes estão em «Ver mais resultados»):"
 

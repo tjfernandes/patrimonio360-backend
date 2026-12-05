@@ -1,6 +1,6 @@
 """A resposta só fala da visita virtual quando o visitante a pergunta
-(CHAT_TOUR_PRESENCE_ONLY_IF_ASKED) e o streaming só envia texto que fica na
-resposta final (CHAT_STREAM_COMMITTED_LIST). docs/lista-da-resposta.md.
+e o streaming só envia texto que fica na
+resposta final. docs/lista-da-resposta.md.
 
     python -m unittest tests.test_tour_presence_only_if_asked
 """
@@ -19,15 +19,7 @@ MACHADO = ChatAuthorCard(name="Machado de Castro, Joaquim", artifact_count=7, in
 
 class TestTourTalkLeavesTheItems(_Base):
     def _service_with(self, **flags):
-        base = dict(CHAT_ANSWER_ALL_CARDS=True, CHAT_UNTITLED_CARD_BY_INVENTORY=True, CHAT_ANSWER_LIST_PLAN=True,
-                    CHAT_ANSWER_BOLD_NAMES=True, CHAT_TOUR_PRESENCE_ONLY_IF_ASKED=True)
-        base.update(flags)
-        return self._service(self._settings(**base))
-
-    def test_off_by_default(self) -> None:
-        settings = Settings(_env_file=None)
-        self.assertFalse(settings.CHAT_TOUR_PRESENCE_ONLY_IF_ASKED)
-        self.assertFalse(settings.CHAT_STREAM_COMMITTED_LIST)
+        return self._service(self._settings(**flags))
 
     def test_what_is_said_about_the_tour_leaves_and_the_description_stays(self) -> None:
         service = self._service_with()
@@ -78,9 +70,6 @@ class TestTourTalkLeavesTheItems(_Base):
             "2. **Caridade** – Grupo escultórico com uma figura feminina e duas crianças, encomendado por D. Maria I.",
             "3. **584 Esc** – Grupo de Santa Ana.",
         ])
-        # sem a flag, a linha só com o nome fica como a AMÁLIA a deixou
-        off = self._service_with(CHAT_TOUR_PRESENCE_ONLY_IF_ASKED=False)
-        self.assertIn("1. **Fé**\n", off._bold_names_in_list(off._mention_every_card("Aqui estão:\n1. Fé\n2. Caridade – x.\n3. 584 Esc – y.", CARDS, language="pt", list_planned=True), CARDS))
 
     def test_asking_about_the_tour(self) -> None:
         service = self._service_with()
@@ -110,10 +99,7 @@ class TestCommittedListStream(_Base):
     """O streaming só envia texto que vai estar na resposta final."""
 
     def _run(self, text: str, size: int, *, opening: str | None = None, **flags):
-        base = dict(CHAT_ANSWER_ALL_CARDS=True, CHAT_UNTITLED_CARD_BY_INVENTORY=True, CHAT_ANSWER_LIST_PLAN=True,
-                    CHAT_ANSWER_BOLD_NAMES=True, CHAT_TOUR_PRESENCE_ONLY_IF_ASKED=True)
-        base.update(flags)
-        service = self._service(self._settings(**base))
+        service = self._service(self._settings(**flags))
         sent: list[str] = []
 
         def finish_text(raw: str, report: dict | None = None) -> str:
@@ -191,9 +177,7 @@ class TestInTheSearch(_Flow):
     """A pesquisa de ponta a ponta, com o streaming ligado."""
 
     ALL = [f"doc_{n}" for n in range(1, 9)]
-    FLAGS = dict(CHAT_ANSWER_ALL_CARDS=True, CHAT_ANSWER_LIST_PLAN=True, CHAT_UNTITLED_CARD_BY_INVENTORY=True, CHAT_ANSWER_BOLD_NAMES=True,
-                 CHAT_TOUR_PRESENCE_ONLY_IF_ASKED=True, CHAT_STREAM_COMMITTED_LIST=True,
-                 CHAT_IN_TOUR_FROM_NAVIGATION=True)
+    FLAGS = dict(CHAT_IN_TOUR_FROM_NAVIGATION=True)
     WROTE = ("Encontrei 8 peças nesta visita virtual:\n"
              + "\n".join(f"{n}. Peça l{n} – descrição {n}, presente na visita virtual." for n in range(1, 8))
              + "\n8. Peça l8 – Na visita virtual: não\n\nApenas algumas estão acessíveis nesta visita virtual.")
@@ -217,10 +201,4 @@ class TestInTheSearch(_Flow):
         response, streamed = self._ask(service, "Que obras de Gregório Lopes estão nesta visita?")
         self.assertIn("    Na visita virtual:", llm.prompts[0])
         self.assertIn("presente na visita virtual", response.reply)
-        self.assertEqual(streamed, response.reply)
-
-    def test_without_the_list_in_the_prompt_the_stream_is_as_before(self) -> None:
-        service, llm = self._flow(_Pre(cards=self.ALL), WROTE, **{**self.FLAGS, "CHAT_ANSWER_LIST_PLAN": False, "CHAT_ANSWER_ALL_CARDS": False})
-        response, streamed = self._ask(service)
-        self.assertTrue(response.reply.endswith(LIST))
         self.assertEqual(streamed, response.reply)

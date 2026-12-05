@@ -23,6 +23,12 @@ OPENING = ("O museu tem 19 peças de Gregório Lopes. "
 WROTE = ("Encontrei 4 peças de Gregório Lopes nesta visita virtual:\n\n"
          "1. **Peça l1** (inv l1): pintura a óleo.\n2. **Peça l2** (inv l2): retábulo.\n3. **Peça l3** (inv l3): tábua.")
 LIST = WROTE[WROTE.index("1. "):]
+# A AMÁLIA escreveu três linhas e os cartões são oito: a lista fica com uma linha por cartão (o nome e o n.º,
+# porque as fichas de teste não têm descrição), e o que ela disse sobre a visita sai (o visitante não a perguntou).
+FULL = LIST + "".join(f"\n{n}. **Peça l{n}** (inv l{n})" for n in range(4, 9))
+MIXED = ("Encontrei 4 peças de Gregório Lopes:\n1. **Peça l1** (inv l1): pintura a óleo.\n2. **Peça o1** (inv o1)\n"
+         "3. **Peça l2** (inv l2): retábulo.\n4. **Peça o2** (inv o2)\n5. **Peça l3** (inv l3): tábua.\n6. **Peça o3** (inv o3)\n"
+         "7. **Peça l4** (inv l4)\n8. **Peça o4** (inv o4)")
 
 
 class _Pre:
@@ -109,7 +115,7 @@ class TestAuthorBeforeAnswer(_Flow):
         self.assertIn("inv l8", llm.prompts[0])
         self.assertNotIn("inv o1", llm.prompts[0])
         # o texto final é a abertura com os números e a lista dela — o mesmo que se viu a ser escrito
-        self.assertEqual(response.reply, f"{OPENING}\n\n{LIST}")
+        self.assertEqual(response.reply, f"{OPENING}\n\n{FULL}")
         self.assertEqual(streamed, response.reply)
         self.assertNotIn("Encontrei 4 peças", streamed)
         # cada pergunta ao pré-processamento fez-se uma vez
@@ -129,14 +135,13 @@ class TestAuthorBeforeAnswer(_Flow):
         self.assertEqual([card.artifact_id for card in response.artifact_results], [f"l{n}" for n in range(1, 9)])
         self.assertEqual(len(llm.prompts), 1)
         self.assertIn("inv l8", llm.prompts[0])
-        self.assertEqual(response.reply, f"{OPENING}\n\n{LIST}")
+        self.assertEqual(response.reply, f"{OPENING}\n\n{FULL}")
         self.assertEqual(streamed, response.reply)
 
     def test_names_in_bold_while_the_text_is_written_and_in_the_final_text(self) -> None:
-        # CHAT_ANSWER_BOLD_NAMES com a lista decidida no prompt: a AMÁLIA escreve-a sem negrito e sem falhas
+        # com a lista decidida no prompt, a AMÁLIA escreve-a sem negrito e sem falhas
         wrote = "Encontrei 8 peças:\n" + "\n".join(f"{n}. Peça l{n} – descrição {n}." for n in range(1, 9))
-        service, llm = self._flow(_Pre(cards=self.ALL), wrote, CHAT_ANSWER_ALL_CARDS=True, CHAT_ANSWER_LIST_PLAN=True,
-                                  CHAT_UNTITLED_CARD_BY_INVENTORY=True, CHAT_ANSWER_BOLD_NAMES=True)
+        service, llm = self._flow(_Pre(cards=self.ALL), wrote)
         response, streamed = self._ask(service)
         self.assertNotIn("**", llm.prompts[0])
         self.assertEqual(response.reply, OPENING + "\n\n" + "\n".join(f"{n}. **Peça l{n}** – descrição {n}." for n in range(1, 9)))
@@ -148,7 +153,7 @@ class TestAuthorBeforeAnswer(_Flow):
         response, streamed = self._ask(service, "Mostra-me obras de Gregório Lopes e de outros pintores.")
         self.assertEqual([card.artifact_id for card in response.artifact_results], ["l1", "o1", "l2", "o2", "l3", "o3", "l4", "o4"])
         self.assertEqual(response.author.name, "Gregório Lopes")
-        self.assertEqual((response.reply, streamed, len(llm.prompts), len(pre.prompts)), (WROTE, WROTE, 1, 3))
+        self.assertEqual((response.reply, streamed, len(llm.prompts), len(pre.prompts)), (MIXED, MIXED, 1, 3))
 
     def test_words_that_are_not_an_artist_are_asked_once(self) -> None:
         pre = _Pre(cards=self.ALL, name="B")
@@ -156,7 +161,7 @@ class TestAuthorBeforeAnswer(_Flow):
         response, streamed = self._ask(service, "Mostra-me peças da rua Gregório Lopes.")
         self.assertIsNone(response.author)
         self.assertEqual(len(response.artifact_results), 8)
-        self.assertEqual((response.reply, streamed, len(llm.prompts)), (WROTE, WROTE, 1))
+        self.assertEqual((response.reply, streamed, len(llm.prompts)), (MIXED, MIXED, 1))
         # o passo de depois da resposta não volta a perguntar
         self.assertEqual((pre.asked("é o nome de quê?"), len(pre.prompts)), (1, 2))
         self.assertFalse(service._author_decided_query_ids)
@@ -166,7 +171,7 @@ class TestAuthorBeforeAnswer(_Flow):
         service, llm = self._flow(pre)
         response, streamed = self._ask(service, "Mostra-me pinturas com paisagens.")
         self.assertIsNone(response.author)
-        self.assertEqual((response.reply, streamed, len(llm.prompts), len(pre.prompts)), (WROTE, WROTE, 1, 1))
+        self.assertEqual((response.reply, streamed, len(llm.prompts), len(pre.prompts)), (MIXED, MIXED, 1, 1))
 
     def test_when_the_answer_chooses_the_cards_the_step_stays_after_it(self) -> None:
         # sem escolha do pré-processamento é a AMÁLIA que escolhe os cartões ao escrever: só depois se conhecem
@@ -191,7 +196,7 @@ class TestAuthorBeforeAnswer(_Flow):
         self.assertEqual(streamed.rstrip(), WROTE)
         self.assertEqual(len(llm.prompts), 2)
         self.assertIn("inv l8", llm.prompts[1])
-        self.assertEqual(response.reply, f"{OPENING}\n\n{LIST}")
+        self.assertEqual(response.reply, f"{OPENING}\n\n{FULL}")
 
     def test_a_failing_author_search_keeps_the_cards_and_writes_once(self) -> None:
         service, llm = self._flow(_Pre(cards=self.ALL))
@@ -199,21 +204,22 @@ class TestAuthorBeforeAnswer(_Flow):
         response, streamed = self._ask(service)
         self.assertEqual(response.author.name, "Gregório Lopes")
         self.assertEqual(len(response.artifact_results), 8)
-        self.assertEqual((response.reply, streamed, len(llm.prompts)), (WROTE, WROTE, 1))
+        self.assertEqual((response.reply, streamed, len(llm.prompts)), (MIXED, MIXED, 1))
 
     def test_without_streaming_the_answer_is_the_same(self) -> None:
         service, llm = self._flow(_Pre(cards=self.ALL), CHAT_STREAM_FINAL_ANSWER=False)
         response, streamed = self._ask(service)
-        self.assertEqual((response.reply, streamed, len(llm.prompts)), (f"{OPENING}\n\n{LIST}", "", 1))
+        self.assertEqual((response.reply, streamed, len(llm.prompts)), (f"{OPENING}\n\n{FULL}", "", 1))
 
     def test_every_card_is_still_named(self) -> None:
-        service, llm = self._flow(_Pre(cards=self.ALL), CHAT_ANSWER_ALL_CARDS=True)
+        service, llm = self._flow(_Pre(cards=self.ALL))
         response, streamed = self._ask(service)
-        tail = "Nos cartões estão também: " + ", ".join(f"**Peça l{n}** (inv l{n})" for n in range(4, 9)) + "."
-        self.assertEqual(response.reply, f"{OPENING}\n\n{LIST}\n\n{tail}")
-        # o que se viu a ser escrito é o início do texto final: a última linha junta-se, nada muda
-        self.assertTrue(response.reply.startswith(streamed))
-        self.assertEqual(streamed, f"{OPENING}\n\n{LIST}")
+        # ela escreveu três linhas: os outros cinco cartões entram na lista, não numa última linha à parte
+        for n in range(1, 9):
+            self.assertIn(f"\n{n}. **Peça l{n}** (inv l{n})", response.reply)
+        self.assertNotIn("Nos cartões estão também", response.reply)
+        # e o que se viu a ser escrito é o texto final
+        self.assertEqual(streamed, response.reply)
 
 
 class TestOpeningStream(_Base):

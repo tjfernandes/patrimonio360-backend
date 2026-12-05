@@ -42,8 +42,7 @@ class TestContract(_Base):
 
 class TestDraftWithSummaries(_Base):
     def _service_with(self, thinker, **settings):
-        service = self._service(self._settings(CHAT_COMPACT_ANSWER_CONTEXT=True, CHAT_UNTITLED_CARD_BY_INVENTORY=True,
-                                               CHAT_IN_TOUR_FROM_NAVIGATION=True, **settings))
+        service = self._service(self._settings(CHAT_COMPACT_ANSWER_CONTEXT=True, CHAT_IN_TOUR_FROM_NAVIGATION=True, **settings))
         service.preprocess_llm_service = thinker
         return service
 
@@ -157,9 +156,7 @@ class TestDraftWithSummaries(_Base):
 
 class TestInTheSearch(_Flow):
     ALL = [f"doc_{n}" for n in range(1, 9)]
-    FLAGS = dict(CHAT_ANSWER_ALL_CARDS=True, CHAT_ANSWER_LIST_PLAN=True, CHAT_UNTITLED_CARD_BY_INVENTORY=True, CHAT_ANSWER_BOLD_NAMES=True,
-                 CHAT_TOUR_PRESENCE_ONLY_IF_ASKED=True, CHAT_STREAM_COMMITTED_LIST=True,
-                 CHAT_DRAFT_THEN_REWRITE=True, CHAT_CARD_SUMMARIES=True)
+    FLAGS = dict(CHAT_DRAFT_THEN_REWRITE=True, CHAT_CARD_SUMMARIES=True)
     OTHERS = "Mostra-me obras de Gregório Lopes e de outros pintores."
 
     def test_the_text_answers_and_each_card_carries_its_sentence(self) -> None:

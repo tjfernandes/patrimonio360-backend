@@ -124,46 +124,6 @@ class Settings(BaseSettings):
     # Ficha do autor: o retrato (image_url e créditos) lê-se deste ficheiro. Os
     # retratos vêm da Wikidata/Wikimedia Commons (docs/retratos-dos-autores.md).
     AUTHOR_PORTRAITS_PATH: str | None = None
-    # O texto da resposta fala de todas as peças dos cartões mostrados, uma a uma,
-    # em vez de destacar até três (docs/todos-os-cartoes.md).
-    CHAT_ANSWER_ALL_CARDS: bool = False
-    # Cartões sem título no catálogo: no prompt o título passa a ser o n.º de
-    # inventário, para a AMÁLIA os pôr na lista como os outros (via «sem título»
-    # e deixava a peça de fora ou num parágrafo à parte), e a garantia de
-    # CHAT_ANSWER_ALL_CARDS chama-lhes o mesmo (docs/todos-os-cartoes.md, 2026-11-20).
-    CHAT_UNTITLED_CARD_BY_INVENTORY: bool = False
-    # O prompt final leva a lista decidida («LISTA A ESCREVER»): uma linha por
-    # cartão, pela ordem dos cartões e com o nome a usar (o título; o n.º de
-    # inventário com CHAT_UNTITLED_CARD_BY_INVENTORY). A AMÁLIA só escreve a frase
-    # de cada linha. Só com CHAT_ANSWER_ALL_CARDS e os cartões já escolhidos.
-    CHAT_ANSWER_LIST_PLAN: bool = False
-    # Os cartões que a resposta deixou por dizer entram na lista que ela escreveu,
-    # com o mesmo marcador e a primeira frase da descrição da ficha, em vez da
-    # linha «Nos cartões estão também: …» depois do fecho. Sem lista no texto
-    # fica a linha de sempre.
-    CHAT_MISSING_CARDS_IN_LIST: bool = False
-    # O nome de cada peça na lista da resposta vai a negrito («1. **Fé** – …»):
-    # o título, ou o n.º de inventário quando a ficha não tem título. É posto
-    # pelo serviço nos itens que abrem com o nome de um cartão, à medida que o
-    # texto chega (streaming) e no texto final; o prompt não muda
-    # (docs/lista-da-resposta.md, 2026-11-20).
-    CHAT_ANSWER_BOLD_NAMES: bool = False
-    # A resposta só fala de estar ou não na visita virtual quando o visitante o
-    # pergunta («nesta visita», «na visita virtual»). Sem isso: os cartões do
-    # prompt final não levam a linha «Na visita virtual», o que a AMÁLIA
-    # disser sobre a visita sai dos itens da lista (um item que fique sem frase
-    # leva a primeira da ficha) e a abertura das respostas por autor não diz
-    # «N delas nesta visita». A AMÁLIA escrevia «Fé – Não está presente na
-    # visita virtual» com o cartão a dizer que sim (docs/lista-da-resposta.md,
-    # 2026-11-20).
-    CHAT_TOUR_PRESENCE_ONLY_IF_ASKED: bool = False
-    # Com a lista decidida no prompt (CHAT_ANSWER_LIST_PLAN), o streaming só
-    # envia texto que vai estar na resposta final: a abertura e, uma a uma, as
-    # linhas da lista já como vão ficar. O fecho que a AMÁLIA escreve depois da
-    # lista nunca aparece, e uma resposta em prosa só aparece no fim, já como
-    # lista. Sem isto o texto visto a ser escrito era trocado quando chegavam
-    # os cartões (2026-11-20).
-    CHAT_STREAM_COMMITTED_LIST: bool = False
     # O pré-processamento pensa e a AMÁLIA só reescreve. Numa resposta com
     # lista (dois ou mais cartões já escolhidos), o modelo de pré-processamento
     # escreve a abertura e uma frase muito breve por peça, cada uma num pedido

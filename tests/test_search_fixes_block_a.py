@@ -219,7 +219,8 @@ class TestInTourFromNavigation(_SearchBase):
     def _prompts(self, **flags):
         llm, pre = cards_tests._FinalLLM("Texto."), _PreLLM({"cartoes": ["doc_1", "doc_5", "doc_6"]})
         service = self._search_service(llm, pre, **flags)
-        response = self._ask(service, "encontra cenas da vida de cristo")
+        # o cartão só diz se a peça está na visita quando o visitante pergunta por ela
+        response = self._ask(service, "que cenas da vida de cristo há nesta visita?")
         return llm.prompts[0], pre.prompts[0], response
 
     def test_card_says_yes_when_there_is_a_target(self) -> None:

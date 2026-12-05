@@ -332,12 +332,14 @@ class TestEndToEnd(_Base):
         async def status_cb(event: dict) -> None:
             events.append(event)
 
-        llm = _FinalLLM("A Fuga para o Egipto está nesta visita.\n\n[[cartões: doc_5, doc_6]]")
+        # o texto diz os dois cartões que escolhe (têm o mesmo título): a garantia de todos os cartões não lhe junta nada
+        wrote = "São duas: a Fuga para o Egipto (MNAz 1690 Az) e a Fuga para o Egipto (MNAz 865 Az)."
+        llm = _FinalLLM(f"{wrote}\n\n[[cartões: doc_5, doc_6]]")
         service = self._search_service(llm, stream=True)
         response = self._ask(service, "encontra a fuga para o egito", status_cb=status_cb)
         streamed = "".join(e["delta"] for e in events if e["type"] == "token")
-        self.assertEqual(streamed.strip(), "A Fuga para o Egipto está nesta visita.")
-        self.assertEqual(response.reply, "A Fuga para o Egipto está nesta visita.")
+        self.assertEqual(streamed.strip(), wrote)
+        self.assertEqual(response.reply, wrote)
         self.assertEqual([a.artifact_id for a in response.artifact_results], ["d5", "d6"])
         self.assertFalse(response.results_has_more)
 

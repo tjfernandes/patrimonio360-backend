@@ -55,7 +55,7 @@ CASOS = [
 ]
 
 # Pedidos que não são pelo aspeto, com os cartões que a pesquisa mostrou a 2026-11-19. Servem para medir
-# CHAT_ANSWER_ALL_CARDS (o texto fala de todos os cartões?): python scripts/medir_resposta_visual.py --todos x3
+# se o texto fala de todos os cartões: python scripts/medir_resposta_visual.py --todos x3
 CASOS_GERAIS = [
     {"pedido": "Encontra obras do Machado de Castro",
      "inventarios": ["90 Esc", "60 Esc", "57 Esc", "62 Esc", "59 Esc", "63 Esc", "584 Esc"]},
