@@ -1,7 +1,7 @@
 # Percursos temáticos — dados (Fase 0 e Fase 1)
 
-Tudo o que está aqui é offline e só **lê** o OpenSearch. O chat só usa estes
-dados atrás de `CHAT_ROUTE_PLANNING=true` (ver `app/services/route_planning/`).
+Tudo o que está aqui é offline e só **lê** o OpenSearch. O chat usa estes
+dados nos percursos temáticos (ver `app/services/route_planning/`).
 
 ## Fase 0 — grafo e paragens
 

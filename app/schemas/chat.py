@@ -411,7 +411,7 @@ class TourNavigationTarget(BaseModel):
     title: str | None = None
     # De onde vem o alvo: "hotspot" (mapa dos POIs da visita) ou "object" (peça
     # sem hotspot que a indexação offline localizou num panorama,
-    # poi_tours/panorama-objects-<museu>.json; TOUR_OBJECT_TARGETS_ENABLED).
+    # poi_tours/panorama-objects-<museu>.json).
     # Num alvo "object" o overlay_id é sintético («object:<object_id>», não
     # existe na visita) e yaw/pitch (graus; yaw cresce para a direita, pitch
     # para cima) dizem para onde virar a câmara; score é o cosseno da identificação.
@@ -428,7 +428,7 @@ class ChatSearchScope(BaseModel):
     is_cross_museum: bool = False
 
 
-# ----- Percursos temáticos (CHAT_ROUTE_PLANNING; app/services/route_planning) ----- #
+# ----- Percursos temáticos (app/services/route_planning) ----- #
 
 
 class RouteFacet(BaseModel):
@@ -571,7 +571,7 @@ class ChatMessageResponse(BaseModel):
     # «Apontar e perguntar»: o mesmo objeto do último evento SSE `point` (stage
     # decided, com candidates), para quem não usa stream.
     point: dict[str, Any] | None = None
-    # Percurso temático planeado (CHAT_ROUTE_PLANNING): o widget mostra o cartão
+    # Percurso temático planeado: o widget mostra o cartão
     # do percurso em vez dos artifact_results. None = resposta normal.
     route: RoutePlan | None = None
     # Ficha do autor: a mensagem diz o nome de um autor das

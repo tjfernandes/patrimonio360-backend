@@ -1,6 +1,6 @@
 """Correção da pesquisa do chat, Bloco A (docs/plano-correcao-pesquisa-mnaa.md).
 
-As que ainda são flag estão desligadas por omissão:
+Já nenhuma é flag:
 
 - F1  a lista vazia do pré-processamento vale: zero cartões (já sem flag).
 - F2  instrução própria para a pesquisa sem cartões (já sem flag).
@@ -8,7 +8,7 @@ As que ainda são flag estão desligadas por omissão:
 - F7  alias «jeronimo» retirado (dado, sem flag).
 - F9  o nome completo de uma sala ganha à regra dos percursos (já sem flag).
 - F11 rótulos dos cartões fora da resposta (já sem flag).
-- F12 ROUTE_THEME_STRICT_TIME_MENTION: séculos do LLM do tema só com menção de época.
+- F12 séculos do LLM do tema só com menção de época (já sem flag).
 
     python -m unittest tests.test_search_fixes_block_a
 """
@@ -18,7 +18,6 @@ import asyncio
 import json
 from pathlib import Path
 
-from app.core.config import Settings
 from app.prompts.chat_prompts import build_final_answer_prompt_v2
 from app.schemas.chat import ResponseFormatObject
 from app.services.chat_service import ChatService
@@ -30,8 +29,6 @@ from tests import test_route_planning as route_tests
 from tests.test_tour_location import _Base, not_a_listing
 
 MNAZ_POI = cards_tests.TestEndToEnd.POI_BY_MUSEUM
-FLAGS = ("ROUTE_THEME_STRICT_TIME_MENTION",)
-
 
 class _PreLLM:
     """O modelo de pré-processamento: devolve o JSON dado."""
@@ -52,12 +49,6 @@ def _card(prompt: str, index: int) -> str:
     start = prompt.index(f"[doc_{index}]")
     end = prompt.find(f"[doc_{index + 1}]", start)
     return prompt[start:end if end != -1 else len(prompt)]
-
-
-class TestFlagsDefaultOff(_Base):
-    def test_every_flag_is_off_by_default(self) -> None:
-        settings = Settings(_env_file=None)
-        self.assertEqual({flag: getattr(settings, flag) for flag in FLAGS}, {flag: False for flag in FLAGS})
 
 
 class _SearchBase(_Base):
@@ -254,7 +245,7 @@ class TestRoomBeforeRoute(_Base):
         self.stops = [route_tests._stop("a", "p4", "Sala C"), route_tests._stop("b", "p1", "Sala A", kind="object")]
 
     def _route_service(self, **flags) -> ChatService:
-        values = {"CHAT_ROUTE_PLANNING": True, "ROUTE_THEME_LLM": False, "ROUTE_MIN_FUSION_SCORE": 0.0}
+        values = {"ROUTE_THEME_LLM": False, "ROUTE_MIN_FUSION_SCORE": 0.0}
         values.update(flags)
         service = self._service(self._settings(**values))
         service.embedding_provider = route_tests._Embeddings()
@@ -364,27 +355,25 @@ class TestStrictTimeMention(_Base):
 
     VOCAB = route_tests.VOCAB
 
-    def _merge(self, message: str, parsed_facets: dict, *, strict: bool):
+    def _merge(self, message: str, parsed_facets: dict):
         facets = rule_facets(message, vocabulary=self.VOCAB)
-        return merge_llm_facets(facets, {"facets": parsed_facets}, vocabulary=self.VOCAB, message=message, strict_time=strict)
+        return merge_llm_facets(facets, {"facets": parsed_facets}, vocabulary=self.VOCAB, message=message)
 
     def test_durations_and_counts_are_not_a_period(self) -> None:
         for message in ("Faz um percurso de 30 minutos sobre louça", "Encurta o percurso para 5 peças", "percurso com 12 paragens de prata"):
             with self.subTest(message=message):
-                loose = self._merge(message, {"centuries": [17], "year_range": [1600, 1699]}, strict=False)
-                self.assertEqual(loose.centuries, [17])            # o defeito, com a flag desligada
-                strict = self._merge(message, {"centuries": [17], "year_range": [1600, 1699]}, strict=True)
-                self.assertEqual(strict.centuries, [])
-                self.assertIsNone(strict.year_range)
+                merged = self._merge(message, {"centuries": [17], "year_range": [1600, 1699]})
+                self.assertEqual(merged.centuries, [])
+                self.assertIsNone(merged.year_range)
 
     def test_a_period_in_the_request_still_lets_the_llm_help(self) -> None:
         for message in ("percurso sobre louça antiga", "percurso sobre louça de 1650", "percurso sobre louça dos anos vinte"):
             with self.subTest(message=message):
-                merged = self._merge(message, {"centuries": [17]}, strict=True)
+                merged = self._merge(message, {"centuries": [17]})
                 self.assertEqual(merged.centuries, [17])
 
     def test_centuries_written_in_the_request_come_from_the_rules(self) -> None:
-        merged = self._merge("percurso de 30 minutos sobre louça do século XVIII", {"centuries": [17]}, strict=True)
+        merged = self._merge("percurso de 30 minutos sobre louça do século XVIII", {"centuries": [17]})
         self.assertEqual(merged.centuries, [18])
 
 

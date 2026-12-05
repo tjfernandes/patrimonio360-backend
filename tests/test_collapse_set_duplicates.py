@@ -177,6 +177,7 @@ def _retrieval_service(**flags) -> ChatService:
     service.embedding_provider = _Embedder()
     service.llm_service = None
     service.tour_navigation_service = SimpleNamespace(resolve_targets=lambda **_k: [])
+    service._get_panorama_object_store = lambda: None   # sem peças localizadas nos panoramas (nem os ficheiros reais)
     service.query_logger = None
     return service
 

@@ -4732,8 +4732,7 @@ class ChatService:
         # «Ver na tour»: o frontend diz a intenção e a peça; não há nada a
         # decidir nem a pesquisar. Antes da libertação automática, que veria
         # «Sapatos (par)/Feminino (4270)» como uma pesquisa nova.
-        route_planning = bool(getattr(self.settings, "CHAT_ROUTE_PLANNING", False))
-        if route_planning and isinstance((metadata or {}).get("route_stop"), dict) and (
+        if isinstance((metadata or {}).get("route_stop"), dict) and (
             not selected or self._metadata_intent(metadata) != "describe_artifact"
         ):
             # Paragem de um percurso sem selected_artifact/intent (o frontend chegou só com
@@ -4746,7 +4745,7 @@ class ChatService:
                 metadata = {**(metadata or {}), "intent": "describe_artifact"}
         if selected and self._metadata_intent(metadata) == "describe_artifact":
             prompt_builder = None
-            if route_planning and isinstance((metadata or {}).get("route_stop"), dict):
+            if isinstance((metadata or {}).get("route_stop"), dict):
                 # Narração de uma paragem do percurso: o mesmo fluxo, com o prompt
                 # da paragem (tema, posição, transição, observações do VLM).
                 from app.services.route_planning.service import log_route_stop_narrated, route_stop_prompt_builder
@@ -4758,12 +4757,11 @@ class ChatService:
             return await self._answer_describe_artifact(
                 payload, selected=selected, status_cb=status_cb, prompt_builder=prompt_builder
             )
-        # Percursos temáticos (CHAT_ROUTE_PLANNING): intenção explícita do widget
+        # Percursos temáticos: intenção explícita do widget
         # ou por regras («faz-me um percurso sobre…»). Antes da peça selecionada
         # e do router: o pedido não é uma pesquisa.
         if (
-            route_planning
-            and (payload.response_format is None or payload.response_format.type == "text")
+            (payload.response_format is None or payload.response_format.type == "text")
             and not self._room_request_precedes_route(payload, metadata)
         ):
             from app.services.route_planning.service import maybe_answer_route
@@ -4963,7 +4961,7 @@ class ChatService:
         else:
             card_context = self._format_docs_compact(docs=docs, description_chars=900)
             if prompt_builder is not None:
-                # paragem de um percurso temático (CHAT_ROUTE_PLANNING): prompt próprio, mesmas regras do cartão
+                # paragem de um percurso temático: prompt próprio, mesmas regras do cartão
                 prompt = prompt_builder(card_context)
             else:
                 prompt = build_describe_artifact_prompt(
@@ -5700,7 +5698,6 @@ class ChatService:
         )
         if (
             bool(getattr(self.settings, "CHAT_ROUTER_MODE", "llm") != "deterministic")
-            and bool(getattr(self.settings, "CHAT_ROUTE_PLANNING", False))
             and str(router_decision.get("intent") or "") == "plan_route"
         ):
             # o router LLM reconheceu um pedido de percurso que as regras não apanharam
@@ -9557,9 +9554,8 @@ class ChatService:
                 "mode": {"type": "string", "enum": ["rag", "llm_only"]},
                 "intent": {
                     "type": "string",
-                    # «plan_route» só com CHAT_ROUTE_PLANNING: pedido de percurso temático ambíguo para as regras
-                    "enum": ["overview", "search", "refine", "fallback"]
-                    + (["plan_route"] if bool(getattr(self.settings, "CHAT_ROUTE_PLANNING", False)) else []),
+                    # «plan_route»: pedido de percurso temático ambíguo para as regras
+                    "enum": ["overview", "search", "refine", "fallback", "plan_route"],
                 },
                 "is_follow_up": {"type": "boolean"},
                 "use_history_for_query": {"type": "boolean"},
@@ -12792,8 +12788,8 @@ class ChatService:
     ) -> list[dict[str, Any]]:
         """Alvos de «Ver na tour» para estes n.ºs de inventário: os hotspots do
         mapa dos POIs e, para as peças sem hotspot, a posição em que a
-        indexação offline as localizou num panorama (TOUR_OBJECT_TARGETS_ENABLED;
-        só localizações definitivas, ver PanoramaObjectStore.locate). Com
+        indexação offline as localizou num panorama (só
+        localizações definitivas, ver PanoramaObjectStore.locate). Com
         TOUR_TARGETS_CLOSEST_VIEW, de uma peça vista em vários panoramas sai o
         mais próximo dela; `objects=False` fica só pelos hotspots."""
         inventories = [str(i or "").strip() for i in inventories if str(i or "").strip()]
@@ -12801,7 +12797,6 @@ class ChatService:
             return []
         nav = self.tour_navigation_service
         closest = bool(getattr(self.settings, "TOUR_TARGETS_CLOSEST_VIEW", True))
-        objects = objects and bool(getattr(self.settings, "TOUR_OBJECT_TARGETS_ENABLED", False))
         store: PanoramaObjectStore | None = None
         if closest or objects:
             try:
