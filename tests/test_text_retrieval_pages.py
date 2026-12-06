@@ -54,8 +54,7 @@ PRODUCAO = (
 
 def _service(**flags) -> ChatService:
     service = object.__new__(ChatService)
-    base = dict(_env_file=None, QUERY_LOG_ENABLED=False, BACKEND_LOG_ENABLED=False,
-                CHAT_COMPACT_ANSWER_CONTEXT=True)
+    base = dict(_env_file=None, QUERY_LOG_ENABLED=False, BACKEND_LOG_ENABLED=False)
     base.update(flags)
     service.settings = Settings(**base)
     service.session_store = ChatSessionStore(service.settings)

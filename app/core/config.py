@@ -23,11 +23,10 @@ class Settings(BaseSettings):
     RETRIEVAL_PROFILE_PATH: str = ""
     CHAT_BOUNDED_GPU_EXECUTION: bool = False
     CHAT_SERIALIZE_CONVERSATIONS: bool = False
-    # Quick wins pós-submissão (branch feature/post-submission-quick-wins).
-    # Os que ainda são flag; desligados reproduzem o comportamento do estudo.
-    # (A saudação sem LLM, o «ver mais» por template e a gramática dos números
-    # de inventário já são comportamento fixo.)
-    CHAT_COMPACT_ANSWER_CONTEXT: bool = False       # cartões compactos + prompt final PT v2
+    # Quick wins pós-submissão (branch feature/post-submission-quick-wins): a
+    # saudação sem LLM, o «ver mais» por template, a gramática dos números de
+    # inventário, o streaming da resposta final e os cartões compactos com o
+    # prompt final curto são comportamento fixo. Fica a verificação do texto:
     # off | log — verifica títulos/inventários citados | repair — log + repõe
     # inventários abreviados que correspondem a um único cartão («71 CMP/MNSR»)
     CHAT_GROUNDING_CHECK: str = "off"

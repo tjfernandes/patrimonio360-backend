@@ -67,7 +67,7 @@ class _Flow(_Base):
 
     def _flow(self, pre: _Pre, text: str = WROTE, *, draft: bool = False, **settings):
         base = dict(
-            CHAT_COMPACT_ANSWER_CONTEXT=True, CHAT_ROUTER_MODE="deterministic", 
+            CHAT_ROUTER_MODE="deterministic", 
             CHAT_RETRIEVAL_RESULTS_PAGE_SIZE=8,
         )
         base.update(settings)

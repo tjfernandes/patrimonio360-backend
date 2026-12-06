@@ -57,7 +57,7 @@ class _SearchBase(_Base):
 
     def _search_service(self, llm, pre, **flags) -> ChatService:
         values = dict(
-            CHAT_COMPACT_ANSWER_CONTEXT=True,
+            
             CHAT_ROUTER_MODE="deterministic", CHAT_RETRIEVAL_RESULTS_PAGE_SIZE=8,
         )
         values.update(flags)

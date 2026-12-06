@@ -37,7 +37,7 @@ class _Thinker:
 
 class TestDraft(_Base):
     def _draft(self, thinker: _Thinker, cards=CARDS, **kwargs) -> AnswerDraft:
-        service = self._service(self._settings(CHAT_COMPACT_ANSWER_CONTEXT=True))
+        service = self._service(self._settings())
         service.preprocess_llm_service = thinker
         return asyncio.run(service._draft_answer(user_message="esculturas de barro", cards=cards, language="pt", **kwargs))
 

@@ -44,7 +44,7 @@ class TestPreselectCards(_Base):
 
     def _search_service(self, llm, pre) -> ChatService:
         settings = self._settings(
-            CHAT_COMPACT_ANSWER_CONTEXT=True,
+            
             CHAT_ROUTER_MODE="deterministic", CHAT_RETRIEVAL_RESULTS_PAGE_SIZE=8,
         )
         service = without_draft(self._service(settings, llm=llm))

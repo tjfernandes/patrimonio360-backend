@@ -278,7 +278,7 @@ class TestEndToEnd(_Base):
 
     def _search_service(self, llm, *, total: int = 20) -> ChatService:
         settings = self._settings(
-            CHAT_COMPACT_ANSWER_CONTEXT=True, CHAT_ROUTER_MODE="deterministic",
+            CHAT_ROUTER_MODE="deterministic",
             CHAT_RETRIEVAL_RESULTS_PAGE_SIZE=8,
         )
         service = self._service(settings, llm=llm)

@@ -95,7 +95,7 @@ class _TwoLLM:
 class TestVisualCardFacts(_Base):
     def _search_service(self, llm, pre, *, extra=2, visual=True, gateway=None, candidates=0) -> ChatService:
         settings = self._settings(
-            CHAT_PRESELECT_CARDS_CANDIDATES=candidates, CHAT_COMPACT_ANSWER_CONTEXT=True,
+            CHAT_PRESELECT_CARDS_CANDIDATES=candidates, 
             CHAT_ROUTER_MODE="deterministic", CHAT_RETRIEVAL_RESULTS_PAGE_SIZE=4,
             CAPTION_TEXT_INDEX="caps", CHAT_VISUAL_CARD_CANDIDATES=extra,
         )
@@ -421,7 +421,7 @@ class TestAnswerAllCards(_Base):
         llm = _FinalLLM("Encontrei duas estátuas: **Diana** e **Minerva**.")
         pre = _TwoLLM({"cartoes": ["doc_1", "doc_2", "doc_3"]})
         settings = self._settings(
-            CHAT_COMPACT_ANSWER_CONTEXT=True,
+            
             CHAT_ROUTER_MODE="deterministic", CHAT_RETRIEVAL_RESULTS_PAGE_SIZE=4,
         )
         service = without_draft(self._service(settings, llm=llm))

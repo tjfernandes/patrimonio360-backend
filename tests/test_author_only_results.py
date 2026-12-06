@@ -99,7 +99,7 @@ class _WithStoredSearch(_Base):
 
     def _service_with(self, preprocess: _Preprocess, first_page: list[dict], *, catalogue=CATALOGO,
                       request: dict | None = REQUEST, fail_search: bool = False, llm=None):
-        service = self._service(self._settings(CHAT_RETRIEVAL_RESULTS_PAGE_SIZE=8, CHAT_COMPACT_ANSWER_CONTEXT=True), llm=llm)
+        service = self._service(self._settings(CHAT_RETRIEVAL_RESULTS_PAGE_SIZE=8), llm=llm)
         service._preprocess_llm_service = preprocess
         service.opensearch_gateway = _SearchGateway(catalogue, fail_search=fail_search)
         service._generate_results_page_reply = _no_reply
