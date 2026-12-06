@@ -108,6 +108,15 @@ desse caminho. A classificação foi feita flag a flag, mas sem correr o backend
   selecionada e nos percursos; quando a chamada falha decidem as expressões regulares. A leitura corre antes dos
   atalhos, por isso uma saudação pura também a paga (uma chamada ao modelo) antes de responder sem LLM.
 
+- **O rascunho e as frases nos cartões** (2): `CHAT_DRAFT_THEN_REWRITE` e `CHAT_CARD_SUMMARIES` passaram a
+  comportamento fixo: numa resposta com dois ou mais cartões já escolhidos, o pré-processamento escreve a abertura,
+  que é o texto todo, e uma frase por peça, que vai no cartão dela. Saiu do código o rascunho com a lista no texto
+  (a variante sem as frases nos cartões), com as duas redações dos prompts que só ele usava. Quando o rascunho
+  falha, a AMÁLIA escreve a resposta com o prompt final e a lista fica no texto: é esse caminho de recurso que os
+  testes da lista passaram a exercitar, com o rascunho em baixo, e que `scripts/medir_lista_da_resposta.py` mede.
+  `CHAT_CARD_SUMMARIES_REWRITE_OPENING` (desligada em produção) continua a ser flag: com ela a AMÁLIA reescreve a
+  abertura, e é só para isso que fica o código da reescrita (`DraftRewriteMerger`, `build_rewrite_prompt`).
+
 As contagens e as listas abaixo são as de 2026-12-05, antes destas saídas.
 
 ## 1. Passar a comportamento fixo (53)

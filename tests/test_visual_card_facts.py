@@ -18,7 +18,7 @@ from app.services.llm_service import LLMResponse
 from app.services.retrieval.fusion import BranchProvenance, FusedResult
 from tests.test_card_preselection import _PreLLM
 from tests.test_model_selects_cards import _FinalLLM, _Gateway
-from tests.test_tour_location import _Base
+from tests.test_tour_location import _Base, without_draft
 
 
 def _doc(artifact_id: str, inventory: str, title: str) -> dict:
@@ -99,7 +99,7 @@ class TestVisualCardFacts(_Base):
             CHAT_ROUTER_MODE="deterministic", CHAT_STREAM_FINAL_ANSWER=False, CHAT_RETRIEVAL_RESULTS_PAGE_SIZE=4,
             CAPTION_TEXT_INDEX="caps", CHAT_VISUAL_CARD_CANDIDATES=extra,
         )
-        service = self._service(settings, llm=llm)
+        service = without_draft(self._service(settings, llm=llm))
         service.preprocess_llm_service = pre
         service.opensearch_gateway = gateway or _CaptionGateway()
 
@@ -424,7 +424,7 @@ class TestAnswerAllCards(_Base):
             CHAT_COMPACT_ANSWER_CONTEXT=True,
             CHAT_ROUTER_MODE="deterministic", CHAT_STREAM_FINAL_ANSWER=False, CHAT_RETRIEVAL_RESULTS_PAGE_SIZE=4,
         )
-        service = self._service(settings, llm=llm)
+        service = without_draft(self._service(settings, llm=llm))
         service.preprocess_llm_service = pre
         service.opensearch_gateway = _CaptionGateway()
 

@@ -129,6 +129,17 @@ def beside_the_search(message: str):
     return not_a_listing(message)
 
 
+def without_draft(service):
+    """O rascunho em baixo: a resposta escreve-se com o prompt final e a lista fica no texto, que é o caminho de
+    recurso. Usam-no os testes da lista no texto; os do rascunho (a abertura no texto e a frase de cada peça no
+    cartão dela) estão em tests/test_card_summaries.py."""
+    async def _down(**_kwargs):
+        raise RuntimeError("rascunho em baixo")
+
+    service._draft_answer = _down
+    return service
+
+
 class _Base(unittest.TestCase):
     POI_BY_MUSEUM: dict = {"mnt": POI}
     TOUR_LOCATIONS: dict = {}  # sem lugares da visita 3DVista: só os poi_tours

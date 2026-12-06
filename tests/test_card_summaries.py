@@ -1,4 +1,4 @@
-"""O texto responde à pergunta e a frase de cada peça vai no cartão dela (CHAT_CARD_SUMMARIES).
+"""O texto responde à pergunta e a frase de cada peça vai no cartão dela.
 docs/frases-nos-cartoes.md.
 
     python -m unittest tests.test_card_summaries
@@ -27,10 +27,8 @@ MODEL_OPENING = "Encontrei estas obras do pintor."
 
 
 class TestContract(_Base):
-    def test_off_by_default(self) -> None:
-        settings = Settings(_env_file=None)
-        self.assertFalse(settings.CHAT_CARD_SUMMARIES)
-        self.assertFalse(settings.CHAT_CARD_SUMMARIES_REWRITE_OPENING)
+    def test_the_card_field_and_the_opening_rewrite_off_by_default(self) -> None:
+        self.assertFalse(Settings(_env_file=None).CHAT_CARD_SUMMARIES_REWRITE_OPENING)
         self.assertIsNone(ArtifactResult(artifact_id="a").card_summary)
         self.assertIn("card_summary", ArtifactResult(artifact_id="a").model_dump())
 
@@ -48,7 +46,7 @@ class TestDraftWithSummaries(_Base):
 
     def _draft(self, thinker, cards=CARDS, **kwargs) -> AnswerDraft:
         return asyncio.run(self._service_with(thinker)._draft_answer(
-            user_message="esculturas de barro", cards=cards, language="pt", card_summaries=True, **kwargs))
+            user_message="esculturas de barro", cards=cards, language="pt", **kwargs))
 
     def test_the_sentences_go_to_the_cards_and_the_text_is_the_opening(self) -> None:
         thinker = _Thinker()
@@ -114,7 +112,7 @@ class TestDraftWithSummaries(_Base):
         self.assertEqual(service._card_summary_text("Santa Ana ensinando a Virgem a ler"), "Santa Ana a ensinar a Virgem a ler.")
 
     def test_prompts(self) -> None:
-        sentence = build_draft_sentence_prompt(user_message="pinturas com barcos", card="FICHA-DE-TESTE", card_summary=True)
+        sentence = build_draft_sentence_prompt(user_message="pinturas com barcos", card="FICHA-DE-TESTE")
         self.assertIn("«pinturas com barcos»", sentence)
         self.assertIn("mesmo quando não é o que foi pedido", sentence)
         self.assertIn("só com o que está na ficha", sentence)
@@ -122,10 +120,10 @@ class TestDraftWithSummaries(_Base):
         self.assertIn("não fales da visita virtual", sentence)
         self.assertTrue(sentence.endswith('Responde só com JSON: {"frase": "..."}\n\nFICHA:\nFICHA-DE-TESTE'))
         # pergunta pelo aspeto: o pedido não vai, nem a instrução que fala dele
-        visual = build_draft_sentence_prompt(user_message=None, card="x", card_summary=True)
+        visual = build_draft_sentence_prompt(user_message=None, card="x")
         self.assertNotIn("O visitante pediu", visual)
         self.assertNotIn("o pedido", visual)
-        opening = build_draft_opening_prompt(user_message="Quem pintou as Tentações?", cards="FICHA-DE-TESTE", card_summaries=True)
+        opening = build_draft_opening_prompt(user_message="Quem pintou as Tentações?", cards="FICHA-DE-TESTE")
         self.assertIn("Se o visitante perguntou quem, quando, onde ou se há, a frase responde a isso", opening)
         self.assertIn("não fale de nenhuma em particular", opening)
         self.assertIn("Não escrevas títulos de peças", opening)
@@ -135,11 +133,8 @@ class TestDraftWithSummaries(_Base):
         for prompt in (sentence, visual, opening):
             self.assertNotIn("livro", prompt)
             self.assertNotIn("por exemplo", prompt)
-        self.assertIn("at most 20 words in all", build_draft_sentence_prompt(user_message="boats", card="x", language="en", card_summary=True))
-        self.assertIn("speaks of none in particular", build_draft_opening_prompt(user_message="boats", cards="x", language="en", card_summaries=True))
-        # sem a flag os prompts são os de sempre
-        self.assertIn("uma frase com no máximo 15 palavras", build_draft_sentence_prompt(user_message="retratos", card="x"))
-        self.assertIn("que as apresente em resposta ao pedido", build_draft_opening_prompt(user_message="retratos", cards="x"))
+        self.assertIn("at most 20 words in all", build_draft_sentence_prompt(user_message="boats", card="x", language="en"))
+        self.assertIn("speaks of none in particular", build_draft_opening_prompt(user_message="boats", cards="x", language="en"))
 
     def test_a_draft_without_lines_is_only_its_opening(self) -> None:
         draft = AnswerDraft(opening="Sim, há pinturas com barcos.", names=[], lines=[], summaries=["a", "b"])
@@ -156,7 +151,7 @@ class TestDraftWithSummaries(_Base):
 
 class TestInTheSearch(_Flow):
     ALL = [f"doc_{n}" for n in range(1, 9)]
-    FLAGS = dict(CHAT_DRAFT_THEN_REWRITE=True, CHAT_CARD_SUMMARIES=True)
+    FLAGS = dict(draft=True)   # com o rascunho a funcionar, como em produção
     OTHERS = "Mostra-me obras de Gregório Lopes e de outros pintores."
 
     def test_the_text_answers_and_each_card_carries_its_sentence(self) -> None:
@@ -211,20 +206,15 @@ class TestInTheSearch(_Flow):
         self.assertEqual(streamed, response.reply)
         self.assertEqual(response.artifact_results[0].card_summary, "frase de Peça l1.")
 
-    def test_flag_off_the_list_stays_in_the_text(self) -> None:
+    def test_when_the_draft_fails_the_list_stays_in_the_text(self) -> None:
         wrote = "Aqui ficam.\n" + "\n".join(f"{n}. **Peça l{n}** – reescrita {n}." for n in range(1, 9))
-        service, llm = self._flow(_FlowThinker(cards=self.ALL), wrote, **{**self.FLAGS, "CHAT_CARD_SUMMARIES": False})
+        service, llm = self._flow(_FlowThinker(cards=self.ALL), wrote)   # sem draft: o rascunho está em baixo
         response, _streamed = self._ask(service)
+        self.assertIn("CARTÕES CONFIRMADOS:", llm.prompts[0])   # a AMÁLIA escreve com o prompt final, sobre os cartões
         self.assertIn("1. **Peça l1** – reescrita 1.", response.reply)
         self.assertEqual({card.card_summary for card in response.artifact_results}, {None})
         stored = service.session_store.get(response.conversation_id).paged_results_by_request_id[response.results_request_id]
         self.assertNotIn("card_summaries", stored["retrieval_request"])
-
-    def test_without_the_draft_flag_nothing_changes(self) -> None:
-        service, llm = self._flow(_FlowThinker(cards=self.ALL), "Encontrei:\n1. Peça l1 – a.", **{**self.FLAGS, "CHAT_DRAFT_THEN_REWRITE": False})
-        response, _streamed = self._ask(service)
-        self.assertIn("CARTÕES CONFIRMADOS:", llm.prompts[0])
-        self.assertEqual({card.card_summary for card in response.artifact_results}, {None})
 
     def test_one_card_stays_as_it_was(self) -> None:
         service, llm = self._flow(_FlowThinker(cards=["doc_1"], name="B"), "A Peça l1 é uma pintura.", **self.FLAGS)
@@ -290,10 +280,9 @@ class TestInTheSearch(_Flow):
     def test_see_more_results_stays_a_grid_when_the_first_page_was_one(self) -> None:
         pre = _FlowThinker(cards=self.ALL, only="B")
         wrote = "Aqui ficam.\n" + "\n".join(f"{n}. **Peça** – x." for n in range(1, 9))
-        service, _llm = self._flow(pre, wrote, **{**self.FLAGS, "CHAT_CARD_SUMMARIES": False})
+        service, _llm = self._flow(pre, wrote)   # o rascunho falhou na primeira página: os cartões foram sem frase
         response, _streamed = self._ask(service, self.OTHERS)
         before = len(pre.prompts)
-        service.settings.CHAT_CARD_SUMMARIES = True   # ligada a meio de uma conversa: a pesquisa antiga fica como estava
         page = self._page(service, response)
         self.assertEqual({card.card_summary for card in page.artifact_results}, {None})
         self.assertEqual(len(pre.prompts), before)
@@ -305,8 +294,8 @@ class TestSplitPrompts(_Base):
     def test_the_draft_prompts_keep_the_record_for_the_user_message(self) -> None:
         from app.prompts.parts import SplitPrompt, split_prompt
 
-        sentence = build_draft_sentence_prompt(user_message="pinturas com barcos", card="FICHA-DE-TESTE", card_summary=True)
-        opening = build_draft_opening_prompt(user_message="Quem pintou?", cards="FICHAS-DE-TESTE", card_summaries=True)
+        sentence = build_draft_sentence_prompt(user_message="pinturas com barcos", card="FICHA-DE-TESTE")
+        opening = build_draft_opening_prompt(user_message="Quem pintou?", cards="FICHAS-DE-TESTE")
         for prompt, data in ((sentence, "FICHA:\nFICHA-DE-TESTE"), (opening, "FICHAS:\nFICHAS-DE-TESTE")):
             self.assertIsInstance(prompt, SplitPrompt)
             self.assertEqual(prompt.user, data)

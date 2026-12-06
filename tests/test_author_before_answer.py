@@ -15,7 +15,7 @@ from app.schemas.chat import ChatAuthorCard, ResponseFormatObject
 from app.services.llm_service import LLMResponse
 from tests.test_author_only_results import CATALOGO, _SearchGateway
 from tests.test_model_selects_cards import _FinalLLM
-from tests.test_tour_location import _Base, beside_the_search
+from tests.test_tour_location import _Base, beside_the_search, without_draft
 
 LOPES_CARD = ChatAuthorCard(name="Gregório Lopes", artifact_count=19, in_tour_count=4)
 OPENING = ("O museu tem 19 peças de Gregório Lopes. "
@@ -62,9 +62,10 @@ class _FlowGateway(_SearchGateway):
 
 
 class _Flow(_Base):
-    """A pesquisa de texto de ponta a ponta, com o streaming ligado."""
+    """A pesquisa de texto de ponta a ponta, com o streaming ligado. Sem `draft`, o rascunho está em baixo e
+    é a AMÁLIA que escreve a lista."""
 
-    def _flow(self, pre: _Pre, text: str = WROTE, **settings):
+    def _flow(self, pre: _Pre, text: str = WROTE, *, draft: bool = False, **settings):
         base = dict(
             CHAT_COMPACT_ANSWER_CONTEXT=True, CHAT_ROUTER_MODE="deterministic", CHAT_STREAM_FINAL_ANSWER=True,
             CHAT_RETRIEVAL_RESULTS_PAGE_SIZE=8,
@@ -74,6 +75,8 @@ class _Flow(_Base):
         service = self._service(self._settings(**base), llm=llm)
         service.preprocess_llm_service = pre
         service.opensearch_gateway = _FlowGateway(CATALOGO)
+        if not draft:
+            without_draft(service)
 
         async def _retrieve_context(**_kwargs):
             request = {"kind": "text", "museum_slug": "mnaa", "museum_id": "mnaa", "query_text": "obras de Gregório Lopes",

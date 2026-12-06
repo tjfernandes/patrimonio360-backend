@@ -1,4 +1,4 @@
-"""O rascunho da resposta e o que a AMÁLIA reescreve (CHAT_DRAFT_THEN_REWRITE).
+"""O rascunho da resposta e o que a AMÁLIA reescreve.
 
 Numa resposta com lista, quem decide o que se diz é o pré-processamento: o
 modelo de pré-processamento escreve uma frase de abertura e uma frase muito
@@ -37,7 +37,7 @@ class AnswerDraft:
     # a abertura já é a final (a dos números do catálogo, numa resposta por autor): a da AMÁLIA não a troca
     fixed_opening: bool = False
     info: dict[str, object] = field(default_factory=dict)
-    # CHAT_CARD_SUMMARIES: a frase de cada cartão, pela ordem dos cartões (None = sem frase). Com isto o
+    # As frases dos cartões: a frase de cada cartão, pela ordem dos cartões (None = sem frase). Com isto o
     # rascunho não tem linhas: o texto é só a abertura e as frases vão nos cartões.
     summaries: list[str | None] | None = None
 

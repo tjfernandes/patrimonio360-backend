@@ -89,29 +89,20 @@ class Settings(BaseSettings):
     # Ficha do autor: o retrato (image_url e créditos) lê-se deste ficheiro. Os
     # retratos vêm da Wikidata/Wikimedia Commons (docs/retratos-dos-autores.md).
     AUTHOR_PORTRAITS_PATH: str | None = None
-    # O pré-processamento pensa e a AMÁLIA só reescreve. Numa resposta com
-    # lista (dois ou mais cartões já escolhidos), o modelo de pré-processamento
-    # escreve a abertura e uma frase muito breve por peça, cada uma num pedido
-    # só com a ficha dessa peça, todos em paralelo; o serviço monta o rascunho
-    # («N. **nome** – frase», pela ordem dos cartões) e a AMÁLIA recebe-o para
-    # reescrever, sem cartões nem regras. Fica a linha dela quando é a do
-    # rascunho reescrita; senão fica a do rascunho. Substitui, nessas
-    # respostas, a lista decidida no prompt e a garantia que a refazia
-    # (docs/rascunho-e-reescrita.md, 2026-11-20).
-    CHAT_DRAFT_THEN_REWRITE: bool = False
+    # O rascunho da resposta. Numa resposta com dois ou mais cartões já
+    # escolhidos, o modelo de pré-processamento escreve a abertura e uma frase
+    # muito breve por peça, cada uma num pedido só com a ficha dessa peça, todos
+    # em paralelo (docs/rascunho-e-reescrita.md, 2026-11-20). O texto é só a
+    # abertura, que responde ao que foi perguntado, e a frase de cada peça vai
+    # em `card_summary` do cartão dela; os cartões de «Ver mais resultados»
+    # levam a sua frase quando a primeira página levou. O frontend mostra a
+    # lista de uma coluna quando algum cartão traz o campo
+    # (docs/frases-nos-cartoes.md, 2026-11-24). Quando o rascunho falha, a
+    # resposta escreve-se com o prompt final, com a lista no texto.
     CHAT_DRAFT_TIMEOUT_SECONDS: float = 6.0
-    # O texto responde à pergunta e o que há a dizer de cada peça vai no cartão
-    # dela. Nas respostas em que o rascunho se aplica (CHAT_DRAFT_THEN_REWRITE,
-    # que tem de estar ligada), a frase de cada peça deixa de entrar em
-    # «N. **nome** – frase» e vai para `card_summary` do cartão; o texto é só a
-    # abertura, que passa a responder ao que foi perguntado. Os cartões de
-    # «Ver mais resultados» levam a sua frase quando a primeira página levou.
-    # O frontend mostra a lista de uma coluna quando algum cartão traz o campo
-    # (docs/frases-nos-cartoes.md, 2026-11-24).
-    CHAT_CARD_SUMMARIES: bool = False
-    # Com CHAT_CARD_SUMMARIES: a AMÁLIA reescreve a abertura (um pedido ao
-    # modelo final). Desligada, a abertura é a do pré-processamento e o modelo
-    # final não é chamado nessas respostas.
+    # A AMÁLIA reescreve a abertura do rascunho (um pedido ao modelo final).
+    # Desligada, a abertura é a do pré-processamento e o modelo final não é
+    # chamado nessas respostas.
     CHAT_CARD_SUMMARIES_REWRITE_OPENING: bool = False
     # Analítica do acervo por regras («qual é a peça mais antiga?», «quantas peças há nesta visita?», «de que
     # século é a maioria?», «que autor tem mais obras?»): quantos cartões leva a resposta, e se o texto é

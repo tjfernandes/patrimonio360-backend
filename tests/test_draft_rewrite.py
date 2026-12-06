@@ -1,4 +1,4 @@
-"""O pré-processamento escreve o rascunho e a AMÁLIA só o reescreve (CHAT_DRAFT_THEN_REWRITE).
+"""O pré-processamento escreve o rascunho e a AMÁLIA só o reescreve.
 docs/rascunho-e-reescrita.md.
 
     python -m unittest tests.test_draft_rewrite
@@ -9,12 +9,11 @@ import asyncio
 import json
 import re
 
-from app.core.config import Settings
 from app.prompts.chat_prompts import build_draft_opening_prompt, build_draft_sentence_prompt, build_rewrite_prompt
 from app.schemas.chat import ResponseFormatObject
 from app.services.draft_rewrite import AnswerDraft, DraftRewriteMerger, merge_rewrite
-from app.services.llm_service import LLMResponse, LLMServiceError
-from tests.test_answer_list_plan import CARDS, _card
+from app.services.llm_service import LLMResponse
+from tests.test_answer_list_plan import CARDS
 from tests.test_author_before_answer import _Flow, _Pre
 from tests.test_tour_location import _Base
 
@@ -31,9 +30,6 @@ FINAL = ("Aqui tem as esculturas que encontrei.\n\n"
 
 
 class TestMerger(_Base):
-    def test_off_by_default(self) -> None:
-        self.assertFalse(Settings(_env_file=None).CHAT_DRAFT_THEN_REWRITE)
-
     def test_her_lines_stay_and_what_she_adds_does_not(self) -> None:
         self.assertEqual(merge_rewrite(DRAFT, REWRITTEN), (FINAL, 3))
 
@@ -150,44 +146,19 @@ class TestDraft(_Base):
         service.preprocess_llm_service = thinker
         return asyncio.run(service._draft_answer(user_message="esculturas de barro", cards=cards, language="pt", **kwargs))
 
-    def test_one_request_per_piece_with_only_its_record(self) -> None:
-        thinker = _Thinker()
-        draft = self._draft(thinker)
-        self.assertEqual(draft.text, "Encontrei estas esculturas.\n\n1. **Fé** – frase da peça Fé.\n2. **Caridade** – frase da peça Caridade.\n"
-                                     "3. **584 Esc** – frase da peça 584 Esc.")
-        self.assertEqual(draft.names, ["Fé", "Caridade", "584 Esc"])
-        per_piece = [prompt for prompt in thinker.prompts if "FICHA:\n" in prompt]
-        self.assertEqual(len(per_piece), 3)
-        for prompt in per_piece:
-            # a ficha de uma peça só, com o pedido, e sem a linha da visita
-            self.assertEqual(prompt.count("Título: "), 1)
-            self.assertIn("«esculturas de barro»", prompt)
-            self.assertNotIn("Na visita virtual", prompt)
-        self.assertEqual(len(thinker.prompts), 4)   # mais a abertura, com as três fichas
-        self.assertEqual(draft.info["sentences_from_model"], 3)
-
-    def test_a_sentence_that_fails_is_the_first_of_the_record(self) -> None:
-        draft = self._draft(_Thinker(fail={"Caridade"}))
-        self.assertEqual(draft.lines[1], "2. **Caridade** – Grupo escultórico com uma figura feminina e duas crianças, encomendado por D. Maria I.")
-        self.assertEqual(draft.info["sentences_from_model"], 2)
-
     def test_the_authors_opening_is_not_asked_for(self) -> None:
         thinker = _Thinker()
         draft = self._draft(thinker, fixed_opening="O museu tem 3 peças de X. São estas:")
         self.assertEqual((draft.opening, draft.fixed_opening, len(thinker.prompts)), ("O museu tem 3 peças de X. São estas:", True, 3))
 
-    def test_repeated_titles_carry_the_inventory_number(self) -> None:
-        cards = [_card("e", "1 Pint", "São Jerónimo"), _card("f", "2 Pint", "São Jerónimo"), CARDS[0]]
-        draft = self._draft(_Thinker(), cards)
-        self.assertEqual(draft.lines[:2], ["1. **São Jerónimo** (1 Pint) – frase da peça São Jerónimo.", "2. **São Jerónimo** (2 Pint) – frase da peça São Jerónimo."])
+    def test_a_draft_with_repeated_titles_is_merged_by_position(self) -> None:
+        draft = AnswerDraft(opening="Encontrei estas pinturas:", names=["São Jerónimo", "São Jerónimo", "Fé"],
+                            lines=["1. **São Jerónimo** (1 Pint) – frase.", "2. **São Jerónimo** (2 Pint) – frase.", "3. **Fé** – frase."])
         text, kept = merge_rewrite(draft, "Olá.\n1. **São Jerónimo** (1 Pint) – a.\n2. **São Jerónimo** (2 Pint): b.\n3. **Fé** – c.")
         self.assertEqual((text.split("\n")[2:], kept), (["1. **São Jerónimo** (1 Pint) – a.", "2. **São Jerónimo** (2 Pint): b.", "3. **Fé** – c."], 3))
 
     def test_prompts(self) -> None:
-        sentence = build_draft_sentence_prompt(user_message="retratos", card="[doc_1] Título: Fé | Inventário: 60 Esc")
-        self.assertIn("uma frase com no máximo 15 palavras", sentence)
-        self.assertNotIn("O visitante pediu", build_draft_sentence_prompt(user_message=None, card="x"))
-        self.assertIn('{"abertura": "..."}', build_draft_opening_prompt(user_message="retratos", cards="x"))
+        # os prompts do rascunho (a frase de cada cartão e a abertura) estão em tests/test_card_summaries.py
         rewrite = build_rewrite_prompt(museum_name="Museu Nacional de Arte Antiga", draft=DRAFT.text)
         self.assertTrue(rewrite.endswith(f"TEXTO:\n{DRAFT.text}"))
         self.assertIn("Mantém exatamente as mesmas linhas", rewrite)
@@ -199,7 +170,7 @@ class TestDraft(_Base):
                        build_draft_opening_prompt(user_message="retratos", cards="FICHA-DE-TESTE"),
                        build_rewrite_prompt(museum_name="Museu Nacional de Arte Antiga", draft="RASCUNHO-DE-TESTE")):
             self.assertNotIn("livro", prompt)
-        self.assertIn("não uses o gerúndio", build_draft_sentence_prompt(user_message="retratos", card="x"))
+        self.assertIn("nunca com o gerúndio", build_draft_sentence_prompt(user_message="retratos", card="x"))
         self.assertIn("sem gerúndio", build_rewrite_prompt(museum_name="MNAA", draft="x"))
 
 
@@ -219,57 +190,10 @@ class _FlowThinker(_Pre):
 
 class TestInTheSearch(_Flow):
     ALL = [f"doc_{n}" for n in range(1, 9)]
-    FLAGS = dict(CHAT_DRAFT_THEN_REWRITE=True)
-    DRAFT_LINES = [f"{n}. **Peça l{n}** – frase de Peça l{n}." for n in range(1, 9)]
-    AUTHOR_OPENING = "O museu tem 19 peças de Gregório Lopes. Os cartões mostram as primeiras 8 (as restantes estão em «Ver mais resultados»):"
+    FLAGS = dict(draft=True)   # com o rascunho a funcionar, como em produção
 
-    def test_the_final_model_gets_the_draft_and_only_rewrites(self) -> None:
-        wrote = "Com todo o gosto!\n\n" + "\n".join(f"{n}. **Peça l{n}** – reescrita {n}." for n in range(1, 9)) + "\n\nBoa visita!"
-        service, llm = self._flow(_FlowThinker(cards=self.ALL), wrote, **self.FLAGS)
-        response, streamed = self._ask(service)
-        # o prompt da AMÁLIA é o rascunho: sem cartões, sem regras
-        self.assertEqual(len(llm.prompts), 1)
-        self.assertTrue(llm.prompts[0].startswith("És a Amália, guia de uma visita virtual ao Museu Nacional de Arte Antiga.\nReescreve o texto abaixo"))
-        self.assertTrue(llm.prompts[0].endswith("TEXTO:\n" + self.AUTHOR_OPENING + "\n\n" + "\n".join(self.DRAFT_LINES)))
-        self.assertNotIn("[doc_", llm.prompts[0])
-        # a abertura do autor fica; as linhas são as dela; o fecho não entra
-        self.assertEqual(response.reply, self.AUTHOR_OPENING + "\n\n" + "\n".join(f"{n}. **Peça l{n}** – reescrita {n}." for n in range(1, 9)))
-        self.assertEqual(streamed, response.reply)
-        self.assertEqual(service.session_store.get(response.conversation_id).history[-1].text, response.reply)
-
-    def test_a_search_that_is_not_by_author_opens_with_the_models_sentence(self) -> None:
-        wrote = "Aqui ficam as obras.\n" + "\n".join(f"{n}. **Peça {c}** – reescrita." for n, c in enumerate(["l1", "o1", "l2", "o2", "l3", "o3", "l4", "o4"], 1))
-        pre = _FlowThinker(cards=self.ALL, only="B")
-        service, llm = self._flow(pre, wrote, **self.FLAGS)
-        response, streamed = self._ask(service, "Mostra-me obras de Gregório Lopes e de outros pintores.")
-        self.assertIn("TEXTO:\nEncontrei estas obras do pintor.\n\n1. **Peça l1** – frase de Peça l1.\n2. **Peça o1**", llm.prompts[0])
-        self.assertTrue(response.reply.startswith("Aqui ficam as obras.\n\n1. **Peça l1** – reescrita.\n2. **Peça o1** – reescrita."))
-        self.assertEqual(streamed, response.reply)
-        # uma frase por cartão e a abertura, além da escolha dos cartões e das duas perguntas do autor
-        self.assertEqual(sum("FICHA:\n" in p for p in pre.prompts), 8)
-        self.assertEqual(sum("FICHAS:\n" in p for p in pre.prompts), 1)
-
-    def test_what_she_gets_wrong_stays_as_drafted(self) -> None:
-        wrote = "1. **Peça l1** – reescrita 1.\n2. Peça l2 sem negrito.\n3. **Outra peça** – inventada."
-        service, llm = self._flow(_FlowThinker(cards=self.ALL), wrote, **self.FLAGS)
-        response, streamed = self._ask(service)
-        self.assertEqual(response.reply.split("\n")[2:], ["1. **Peça l1** – reescrita 1.", *self.DRAFT_LINES[1:]])
-        self.assertEqual(streamed, response.reply)
-
-    def test_when_the_final_model_is_down_the_draft_is_the_answer(self) -> None:
-        service, llm = self._flow(_FlowThinker(cards=self.ALL), "x", **self.FLAGS)
-
-        async def down(**_kwargs):
-            raise LLMServiceError("AMÁLIA em baixo")
-
-        llm.generate_stream = down
-        llm.generate = down
-        response, streamed = self._ask(service)
-        self.assertEqual(response.reply, self.AUTHOR_OPENING + "\n\n" + "\n".join(self.DRAFT_LINES))
-        self.assertEqual(streamed, response.reply)
-
-    def test_flag_off_the_answer_is_written_as_before(self) -> None:
-        service, llm = self._flow(_FlowThinker(cards=self.ALL), "Encontrei:\n1. Peça l1 – a.", **{**self.FLAGS, "CHAT_DRAFT_THEN_REWRITE": False})
+    def test_when_the_draft_fails_the_answer_is_written_from_the_cards(self) -> None:
+        service, llm = self._flow(_FlowThinker(cards=self.ALL), "Encontrei:\n1. Peça l1 – a.")   # sem draft: o rascunho está em baixo
         self._ask(service)
         self.assertIn("CARTÕES CONFIRMADOS:", llm.prompts[0])
 

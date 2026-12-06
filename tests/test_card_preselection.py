@@ -16,7 +16,7 @@ from app.prompts.chat_prompts import build_card_preselection_prompt
 from app.prompts.parts import SplitPrompt
 from app.services.llm_service import LLMResponse, get_llm_service, get_preprocess_llm_service
 from tests.test_model_selects_cards import MNAZ_DOCS, TestEndToEnd, _FinalLLM, _SearchGateway
-from tests.test_tour_location import _Base, not_a_listing
+from tests.test_tour_location import _Base, not_a_listing, without_draft
 
 DOCS = [dict(d) for d in MNAZ_DOCS]
 DOCS[4]["incorporation"] = "Convento da Madre de Deus, Lisboa"
@@ -47,7 +47,7 @@ class TestPreselectCards(_Base):
             CHAT_COMPACT_ANSWER_CONTEXT=True,
             CHAT_ROUTER_MODE="deterministic", CHAT_STREAM_FINAL_ANSWER=False, CHAT_RETRIEVAL_RESULTS_PAGE_SIZE=8,
         )
-        service = self._service(settings, llm=llm)
+        service = without_draft(self._service(settings, llm=llm))
         service.preprocess_llm_service = pre
         service.opensearch_gateway = _SearchGateway()
 
