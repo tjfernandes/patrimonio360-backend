@@ -1627,9 +1627,8 @@ class ChatService:
                 if str(target.inventory_id or "").strip()
             }
         docs: list[dict[str, object]] = []
-        excluded_fields = {"images"}
-        if not self.settings.CHAT_INCLUDE_ORIGIN_HISTORY_IN_LLM_CONTEXT:
-            excluded_fields.add("origin_history")
+        # o historial da peça não vai no contexto da resposta
+        excluded_fields = {"images", "origin_history"}
         for artifact in artifact_results:
             payload = artifact.model_dump(
                 mode="json",
@@ -1663,7 +1662,6 @@ class ChatService:
             "date_or_period",
             "support_or_material",
             "technique",
-            "origin_history",
             "production_center",
             "description",
             "detail_type",
@@ -1686,8 +1684,6 @@ class ChatService:
             for field in artifact_fields:
                 value = artifact.get(field)
                 if value in (None, "", [], {}):
-                    continue
-                if field == "origin_history" and not self.settings.CHAT_INCLUDE_ORIGIN_HISTORY_IN_LLM_CONTEXT:
                     continue
                 if field == "inventory_number" and inventory:
                     continue
@@ -8461,8 +8457,7 @@ class ChatService:
     ) -> ChatMessageResponse:
         """«Qual é a peça mais antiga?», «quantas peças há nesta visita?», «de
         que século é a maioria?», «que autor tem mais obras?»: calculado no
-        OpenSearch, resposta por template com os factos e os cartões (o LLM
-        só redige se CHAT_CATALOGUE_ANALYTICS_LLM_WORDING)."""
+        OpenSearch, resposta por template com os factos e os cartões."""
         museum_slug = payload.museum_slug
         museum_id = self._resolve_museum_id(payload)
         en = normalize_language(language) == "en"
@@ -8615,7 +8610,7 @@ class ChatService:
             fast_path="catalogue_analytics",
             tour_room=None,
             docs=cards_docs,
-            use_llm_wording=bool(getattr(self.settings, "CHAT_CATALOGUE_ANALYTICS_LLM_WORDING", False)),
+            use_llm_wording=False,
             log_extra={
                 "catalogue_analytics": {
                     "kind": kind, "subject": subject, "in_tour": analytics.in_tour,
@@ -9560,25 +9555,6 @@ class ChatService:
             ],
         }
 
-        if bool(getattr(self.settings, "CHAT_ROUTER_COMPACT_SCHEMA", False)):
-            # Quick win LLM-02 (parcial): o router só decide o que a política
-            # determinística não consegue — modo, intenção, se é seguimento,
-            # a query autocontida e filtros explícitos. Os restantes campos
-            # (needs_retrieval, use_history_*, carry_*) já eram sobrepostos
-            # pelos guardrails abaixo e passam a vir da política de contexto.
-            router_schema = {
-                "type": "object",
-                "additionalProperties": False,
-                "properties": {
-                    "mode": router_schema["properties"]["mode"],
-                    "intent": router_schema["properties"]["intent"],
-                    "is_follow_up": router_schema["properties"]["is_follow_up"],
-                    "rewritten_query": router_schema["properties"]["rewritten_query"],
-                    "filters_delta": router_schema["properties"]["filters_delta"],
-                },
-                "required": ["mode", "intent", "is_follow_up", "rewritten_query", "filters_delta"],
-            }
-
         use_history_for_query_hint = bool(context_policy.get("use_history_for_query", False))
         use_history_for_answer_hint = bool(context_policy.get("use_history_for_answer", False))
         include_aux_context = use_history_for_query_hint or use_history_for_answer_hint
@@ -9630,8 +9606,6 @@ class ChatService:
         rewritten_query = str(parsed.get("rewritten_query", payload.message))
         needs_retrieval = bool(parsed.get("needs_retrieval", mode == "rag"))
         reason = str(parsed.get("reason", ""))
-        if "reason" not in parsed and bool(getattr(self.settings, "CHAT_ROUTER_COMPACT_SCHEMA", False)):
-            reason = "compact_schema"
         is_follow_up = bool(parsed.get("is_follow_up", context_policy.get("is_follow_up", False)))
         use_history_for_query = bool(
             parsed.get(
@@ -11446,9 +11420,9 @@ class ChatService:
             "exhibition_types",
             "bibliography",
             "group_artifact_ids",
+            "origin_history",
+            "historical_origin",
         }
-        if not self.settings.CHAT_INCLUDE_ORIGIN_HISTORY_IN_LLM_CONTEXT:
-            excluded_keys.update({"origin_history", "historical_origin"})
         for index, doc in enumerate(docs[: max(top_k, 1)], start=1):
             prompt_doc = {
                 key: value

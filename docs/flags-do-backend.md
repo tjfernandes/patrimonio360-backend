@@ -124,6 +124,12 @@ desse caminho. A classificação foi feita flag a flag, mas sem correr o backend
   interruptor: a pesquisa, os modelos e os índices são os mesmos. Na pesquisa por imagem com texto, os dois ramos
   continuam a correr um a seguir ao outro sempre que o ramo documental pede o `search_pipeline` (é o caso em
   produção), porque o `_msearch` do OpenSearch não o aceita. `TOUR_TARGETS_CLOSEST_VIEW_HOPS` continua a existir.
+- **Três experiências desligadas** (2026-12-06), apagadas com o código que só elas usavam:
+  `CHAT_ROUTER_COMPACT_SCHEMA` (o router a pedir 5 campos em vez de 12; medido em setembro sem ganho, o modelo
+  inventava filtros), `CHAT_CATALOGUE_ANALYTICS_LLM_WORDING` (a analítica do acervo redigida pelo modelo; nunca
+  foi ligada, o texto sai por template) e `CHAT_INCLUDE_ORIGIN_HISTORY_IN_LLM_CONTEXT` (o historial da peça no
+  contexto da resposta; era a única ligada por omissão e desligada em produção, e fica fixo que o historial não
+  entra no contexto; a ficha da peça continua a mostrá-lo).
 
 As contagens e as listas abaixo são as de 2026-12-05, antes destas saídas.
 
