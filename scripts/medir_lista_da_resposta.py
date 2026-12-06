@@ -1,21 +1,23 @@
-"""Mede se a resposta traz cada cartão na sua linha da lista, com e sem a lista decidida no prompt.
+"""Mede se a resposta traz cada cartão na sua linha da lista, quando é a AMÁLIA a escrever a lista.
 
-  python scripts/medir_lista_da_resposta.py [x4] [--ver] [--mudadas] [--so-autor] [--variantes=sobrio,rascunho]
+Desde as frases nos cartões (docs/frases-nos-cartoes.md), uma resposta com vários cartões é a abertura do
+rascunho e a lista só vai no texto quando o rascunho falha. Este script mede esse caminho de recurso: corre
+com o rascunho em baixo.
+
+  python scripts/medir_lista_da_resposta.py [x4] [--ver] [--mudadas] [--so-autor]
 
 Corre da raiz do repositório, com o .env de produção (OpenSearch, AMÁLIA e modelo de pré-processamento).
 Como scripts/medir_resposta_visual.py: fixa os cartões de cada caso (a pesquisa e a escolha não correm) e
 pede a resposta à AMÁLIA real. Casos: «obras de Machado de Castro» (7 cartões, a 584 Esc sem título), os
-gerais e os do aspeto de tests/visual_answer_cases.py. Variantes:
+gerais e os do aspeto de tests/visual_answer_cases.py. Uma variante só:
 
-  sobrio    a lista como o serviço a faz sempre, com o streaming ligado: decidida no prompt e garantida na
+  lista     a lista como o serviço a faz, com o streaming ligado: decidida no prompt e garantida na
             resposta, nomes a negrito, sem falar da visita quando não se pergunta por ela, e só chega ao
             visitante texto que fica no final
-  rascunho  sobrio + CHAT_DRAFT_THEN_REWRITE (o pré-processamento escreve o rascunho, uma frase por ficha em
-            paralelo, e a AMÁLIA só o reescreve)
 
-As variantes de antes (base, nome, lista, rede, negrito) mediam cada passo da lista quando era uma flag; os
-passos ficaram fixos e os números delas estão em docs/lista-da-resposta.md. Para as correr outra vez, usar
-este script no ramo com-qwen-2026-12-05.
+As variantes de antes (base, nome, lista, rede, negrito, e o rascunho com a lista no texto) mediam cada passo
+quando era uma flag; os números delas estão em docs/lista-da-resposta.md e docs/rascunho-e-reescrita.md. Para
+as correr outra vez, usar este script no ramo com-qwen-2026-12-05.
 
 Conta, por resposta: cartões com linha própria na lista, cartões ditos só fora da lista, cartões por dizer
 antes da rede, respostas cortadas, tamanho e tempo; e os itens da lista que abrem a negrito, no texto da
@@ -48,10 +50,7 @@ AUTOR = {"pedido": "Encontra obras de machado de castro",
 # o pedido como foi feito em produção a 2026-11-20: era com este que as linhas falavam da visita virtual
 AUTOR_MUSEU = dict(AUTOR, pedido="Encontra as obras de Machado de Castro neste museu?")
 VISITA = re.compile(r"(?i)visita\s+virtual|\b[nd]esta\s+visita\b|\b[nd]a\s+visita\b")
-VARIANTES = {
-    "sobrio": {"CHAT_STREAM_FINAL_ANSWER": True},
-    "rascunho": {"CHAT_STREAM_FINAL_ANSWER": True, "CHAT_DRAFT_THEN_REWRITE": True},
-}
+VARIANTES = {"lista": {"CHAT_STREAM_FINAL_ANSWER": True}}
 ITEM = re.compile(r"^[ \t]*(?:\d+[.)]|[-•*])[ \t]+(?P<body>\S.*)$")
 
 
@@ -90,12 +89,18 @@ async def _sem_ficha_do_autor(*_args, **_kwargs):
     return None
 
 
+async def _sem_rascunho(**_kwargs):
+    """A medição é da lista no texto: com o rascunho em baixo é a AMÁLIA que a escreve."""
+    raise RuntimeError("rascunho desligado na medição")
+
+
 def servico(extra) -> ChatService:
     settings = Settings(**{**dict(QUERY_LOG_ENABLED=False, BACKEND_LOG_ENABLED=False,
                                   CHAT_STREAM_FINAL_ANSWER=False), **extra})
     s = object.__new__(ChatService)
     s.settings = settings
     s._author_card_for_response = _sem_ficha_do_autor
+    s._draft_answer = _sem_rascunho
     s.session_store = ChatSessionStore(settings)
     s.llm_service = _Escuta(get_llm_service())
     s.preprocess_llm_service = get_preprocess_llm_service()

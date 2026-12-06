@@ -3963,7 +3963,7 @@ class ChatService:
             return text
         return f"{opening}\n\n{self._author_answer_body(text.strip(), final=True)}"
 
-    # ----- O pré-processamento escreve o rascunho, a AMÁLIA reescreve (CHAT_DRAFT_THEN_REWRITE) ----- #
+    # ----- O pré-processamento escreve o rascunho, a AMÁLIA reescreve ----- #
 
     @staticmethod
     def _draft_sentence(value: Any, limit: int = 240) -> str:
@@ -3998,7 +3998,7 @@ class ChatService:
         return cls._GERUND.sub(infinitive, text)
 
     def _card_summary_text(self, value: Any) -> str:
-        """O texto de um cartão (CHAT_CARD_SUMMARIES): como `_draft_sentence`, sem gerúndio e com 220
+        """O texto de um cartão: como `_draft_sentence`, sem gerúndio e com 220
         caracteres no máximo. Do que passar disso ficam as frases inteiras que couberem; se nem a primeira
         couber, não há texto do modelo (entra a primeira frase da descrição da ficha)."""
         text = self._without_gerund(self._draft_sentence(value, limit=600))
@@ -4046,18 +4046,15 @@ class ChatService:
         user_message: str,
         language: str | None,
         visual_facts: dict[str, str] | None,
-        card_summary: bool = False,
     ) -> str:
-        """A frase de uma peça, num pedido só com a ficha dela. Vazio se o modelo falhar."""
+        """O texto do cartão de uma peça, num pedido só com a ficha dela. Vazio se o modelo falhar."""
         text = self._draft_cards_text([card], visual_facts)
         # numa pergunta pelo aspeto o pedido não vai: o modelo dizia de cada peça o que o visitante pediu
         asked = None if "    Aspeto na fotografia: " in text else user_message
-        if card_summary:
-            return await self._draft_ask(
-                build_draft_sentence_prompt(user_message=asked, card=text, language=language, card_summary=True),
-                "frase", 130, clean=self._card_summary_text,
-            )
-        return await self._draft_ask(build_draft_sentence_prompt(user_message=asked, card=text, language=language), "frase", 80)
+        return await self._draft_ask(
+            build_draft_sentence_prompt(user_message=asked, card=text, language=language),
+            "frase", 130, clean=self._card_summary_text,
+        )
 
     def _card_summary_or_record(self, card: ArtifactResult, written: str, *, language: str | None) -> str | None:
         """O texto do cartão: a frase do modelo ou, sem ela, a primeira frase da descrição da ficha."""
@@ -4075,10 +4072,9 @@ class ChatService:
         language: str | None,
         visual_facts: dict[str, str] | None = None,
         fixed_opening: str | None = None,
-        card_summaries: bool = False,
     ) -> AnswerDraft:
-        """O rascunho de uma resposta com lista: a abertura e uma frase muito
-        breve por cartão, escritas pelo modelo de pré-processamento.
+        """O rascunho de uma resposta com vários cartões: a abertura e uma frase
+        muito breve por cartão, escritas pelo modelo de pré-processamento.
 
         A frase de cada peça é um pedido só com a ficha dela (com todas as
         fichas juntas o modelo misturava peças vizinhas); os pedidos correm em
@@ -4088,35 +4084,26 @@ class ChatService:
         `fixed_opening` é a abertura das respostas por autor (os números do
         catálogo): não se pede outra.
 
-        `card_summaries` (CHAT_CARD_SUMMARIES): as frases vão nos cartões
-        (`summaries`) e o rascunho não tem lista; a abertura responde ao que
-        foi perguntado e é o texto todo."""
+        As frases vão nos cartões (`summaries`) e o rascunho não tem lista: a
+        abertura responde ao que foi perguntado e é o texto todo."""
         started = time.monotonic()
         english = normalize_language(language) == "en"
 
         async def opening() -> str:
             if fixed_opening:
                 return fixed_opening
-            if card_summaries:
-                return await self._draft_ask(
-                    build_draft_opening_prompt(
-                        user_message=user_message, cards=self._draft_cards_text(cards, visual_facts), language=language,
-                        card_summaries=True,
-                    ),
-                    "abertura", 150, clean=lambda value: self._without_gerund(self._draft_sentence(value, limit=300)),
-                )
             return await self._draft_ask(
                 build_draft_opening_prompt(
-                    user_message=user_message, cards=self._draft_cards_text(cards, visual_facts), language=language
+                    user_message=user_message, cards=self._draft_cards_text(cards, visual_facts), language=language,
                 ),
-                "abertura", 80,
+                "abertura", 150, clean=lambda value: self._without_gerund(self._draft_sentence(value, limit=300)),
             )
 
         written_opening, *sentences = await asyncio.gather(
             opening(),
             *(
                 self._draft_card_sentence(
-                    card, user_message=user_message, language=language, visual_facts=visual_facts, card_summary=card_summaries
+                    card, user_message=user_message, language=language, visual_facts=visual_facts
                 )
                 for card in cards
             ),
@@ -4125,41 +4112,26 @@ class ChatService:
         info: dict[str, object] = {
             "cards": len(cards), "sentences_from_model": from_model, "opening": "fixed" if fixed_opening else "model",
         }
-        if card_summaries:
-            summaries = [
-                self._card_summary_or_record(card, written, language=language) for card, written in zip(cards, sentences)
-            ]
-            if not written_opening:
-                info["opening"] = "fallback"
-                written_opening = "Here is what I found." if english else "Encontrei estas peças."
-            info.update(card_summaries=sum(1 for summary in summaries if summary),
-                        elapsed_ms=round((time.monotonic() - started) * 1000, 1))
-            return AnswerDraft(
-                opening=written_opening, names=[], lines=[], fixed_opening=bool(fixed_opening), info=info, summaries=summaries
-            )
-        titles = [self._card_list_title(card) for card in cards]
-        folded = [fold(title) for title in titles]
-        lines: list[str] = []
-        for number, (card, title, written) in enumerate(zip(cards, titles, sentences), start=1):
-            inventory = str(card.inventory_number or "").strip()
-            # títulos repetidos levam o n.º de inventário, para se saber de que cartão é a linha
-            repeated = folded.count(fold(title)) > 1 and inventory and fold(inventory) != fold(title)
-            name = f"**{title}**" + (f" ({inventory})" if repeated else "")
-            text = written or ("" if english else self._first_sentence(card.description))
-            lines.append(f"{number}. {name} – {text}" if text else f"{number}. {name}")
+        summaries = [
+            self._card_summary_or_record(card, written, language=language) for card, written in zip(cards, sentences)
+        ]
         if not written_opening:
-            written_opening = "Here is what I found:" if english else "Encontrei estas peças:"
-        info["elapsed_ms"] = round((time.monotonic() - started) * 1000, 1)
-        return AnswerDraft(opening=written_opening, names=titles, lines=lines, fixed_opening=bool(fixed_opening), info=info)
+            info["opening"] = "fallback"
+            written_opening = "Here is what I found." if english else "Encontrei estas peças."
+        info.update(card_summaries=sum(1 for summary in summaries if summary),
+                    elapsed_ms=round((time.monotonic() - started) * 1000, 1))
+        return AnswerDraft(
+            opening=written_opening, names=[], lines=[], fixed_opening=bool(fixed_opening), info=info, summaries=summaries
+        )
 
     async def _results_page_card_summaries(
         self, *, request: dict[str, Any], cards: list[ArtifactResult], language: str | None
     ) -> list[ArtifactResult]:
-        """CHAT_CARD_SUMMARIES em «Ver mais resultados»: os cartões desta página com a sua frase, quando os
+        """As frases dos cartões em «Ver mais resultados»: os cartões desta página com a sua frase, quando os
         da primeira página a levaram (senão a primeira ficava em lista e as seguintes em grelha). O pedido e
         se era pelo aspeto vêm guardados da primeira página. Sem frase do modelo fica a da ficha."""
         marker = request.get("card_summaries")
-        if not (bool(getattr(self.settings, "CHAT_CARD_SUMMARIES", False)) and isinstance(marker, dict) and cards):
+        if not (isinstance(marker, dict) and cards):
             return cards
         started = time.monotonic()
         try:
@@ -4169,7 +4141,6 @@ class ChatService:
             sentences = await asyncio.gather(*(
                 self._draft_card_sentence(
                     card, user_message=str(marker.get("question") or ""), language=language, visual_facts=visual_facts,
-                    card_summary=True,
                 )
                 for card in cards
             ))
@@ -6518,13 +6489,13 @@ class ChatService:
                 select_cards=select_cards,
             )
 
-        # CHAT_DRAFT_THEN_REWRITE: numa resposta com lista, o pré-processamento escreve o rascunho (a
-        # abertura e uma frase por cartão) e a AMÁLIA só o reescreve. Qualquer falha deixa o prompt de sempre.
+        # Numa resposta com dois ou mais cartões, o pré-processamento escreve o rascunho: a abertura, que
+        # responde ao que foi perguntado, e uma frase por cartão, que vai no cartão. Qualquer falha deixa o
+        # prompt de sempre, com a lista no texto.
         answer_draft: AnswerDraft | None = None
         draft_question = str(router_decision.get("rewritten_query") or "").strip() or original_message
         if (
-            bool(getattr(self.settings, "CHAT_DRAFT_THEN_REWRITE", False))
-            and requested_format.type == "text"
+            requested_format.type == "text"
             and results_page <= 1
             and len(paged_artifact_results) >= 2
             and not select_cards
@@ -6537,7 +6508,6 @@ class ChatService:
                     user_message=draft_question,
                     cards=paged_artifact_results, language=language, visual_facts=visual_facts,
                     fixed_opening=author_opening,
-                    card_summaries=bool(getattr(self.settings, "CHAT_CARD_SUMMARIES", False)),
                 )
                 log_event(
                     logger, logging.INFO, "chat.draft",
@@ -6546,7 +6516,7 @@ class ChatService:
             except Exception as exc:  # noqa: BLE001
                 log_event(logger, logging.WARNING, "chat.draft.error", error=exc)
                 answer_draft = None
-        # CHAT_CARD_SUMMARIES: a frase de cada peça vai no cartão dela e o texto é só a abertura. Sem
+        # A frase de cada peça vai no cartão dela e o texto é só a abertura. Sem
         # CHAT_CARD_SUMMARIES_REWRITE_OPENING (e sempre na abertura do autor, que nunca é trocada) o texto
         # já está escrito e o modelo final não é chamado.
         answer_is_final = False
@@ -6639,7 +6609,7 @@ class ChatService:
         flush_author_opening: Callable[[], Awaitable[None]] | None = None
         flush_bold_names: Callable[[], Awaitable[None]] | None = None
         if stream_cb_factory is not None and answer_draft is not None:
-            # CHAT_DRAFT_THEN_REWRITE: segue, linha a linha, o que fica na resposta final
+            # o rascunho reescrito: segue, linha a linha, o que fica na resposta final
             if not answer_is_final:
                 stream_cb_factory, finish_committed = self._rewrite_stream(stream_cb_factory, answer_draft, clean_rewritten_line)
         elif (
@@ -6669,7 +6639,7 @@ class ChatService:
         try:
             try:
                 if answer_is_final and answer_draft is not None:
-                    # CHAT_CARD_SUMMARIES: o texto é a abertura do rascunho; quem a escreveu foi o
+                    # o texto é a abertura do rascunho; quem a escreveu foi o
                     # pré-processamento (ou os números do catálogo, numa resposta por autor)
                     llm_response = LLMResponse(
                         text=answer_draft.opening,

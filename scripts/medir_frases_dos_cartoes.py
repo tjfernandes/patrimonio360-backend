@@ -1,6 +1,6 @@
-"""Mede as respostas com a frase de cada peça no cartão dela (CHAT_CARD_SUMMARIES), ao lado das de hoje.
+"""Mede as respostas com a frase de cada peça no cartão dela.
 
-  python scripts/medir_frases_dos_cartoes.py [x2] [--variantes=rascunho,cartoes,cartoes_amalia] [--guardar=ficheiro.json] [--ver]
+  python scripts/medir_frases_dos_cartoes.py [x2] [--variantes=cartoes,cartoes_amalia] [--guardar=ficheiro.json] [--ver]
 
 Corre da raiz do repositório, com o .env de produção (OpenSearch, AMÁLIA e modelo de pré-processamento).
 Como scripts/medir_lista_da_resposta.py: fixa os cartões de cada caso (a pesquisa e a escolha não correm) e
@@ -8,9 +8,11 @@ pede a resposta ao serviço, com o streaming ligado. Casos: os 20 de tests/visua
 do docs/rascunho-e-reescrita.md) e, à parte, cinco com perguntas diretas e cartões de tipos misturados.
 Variantes:
 
-  rascunho        como em produção a 2026-11-24 (CHAT_DRAFT_THEN_REWRITE): a lista no texto
-  cartoes         + CHAT_CARD_SUMMARIES: o texto é a abertura do pré-processamento; a AMÁLIA não é chamada
+  cartoes         como em produção: o texto é a abertura do pré-processamento; a AMÁLIA não é chamada
   cartoes_amalia  + CHAT_CARD_SUMMARIES_REWRITE_OPENING: a AMÁLIA reescreve a abertura
+
+A variante «rascunho» (a lista no texto, como em produção a 2026-11-24) saiu com a flag; os números dela estão
+em docs/frases-nos-cartoes.md e só corre no ramo com-qwen-2026-12-05.
 
 Conta, por variante: tempo de resposta, texto enviado por streaming igual ao final, texto com lista ou
 negrito, cartões com frase (do modelo ou da ficha), tamanho das frases, frases que repetem o título ou dizem
@@ -39,9 +41,8 @@ from tests import visual_answer_cases as casos  # noqa: E402
 VEZES = next((int(a[1:]) for a in sys.argv[1:] if a.startswith("x") and a[1:].isdigit()), 2)
 GUARDAR = next((a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--guardar=")), None)
 VARIANTES = {
-    "rascunho": {},
-    "cartoes": {"CHAT_CARD_SUMMARIES": True},
-    "cartoes_amalia": {"CHAT_CARD_SUMMARIES": True, "CHAT_CARD_SUMMARIES_REWRITE_OPENING": True},
+    "cartoes": {},
+    "cartoes_amalia": {"CHAT_CARD_SUMMARIES_REWRITE_OPENING": True},
 }
 # perguntas diretas e cartões de tipos misturados (a frase deve dizer o que a peça é, mesmo não sendo o pedido)
 EXTRA = [
@@ -209,15 +210,11 @@ async def medir(nome, extra, lista, grupo, registo):
                     vistos[ficha] = {"com_pedido": com_pedido, "escrito": escrito}
                 elif "FICHAS:\n" in prompt or "RECORDS:\n" in prompt:
                     abertura_vista = (feito.parsed_json or {}).get("abertura") if isinstance(feito.parsed_json, dict) else None
-            linhas = [m["body"] for m in map(ITEM.match, texto.split("\n")) if m]
             cartoes = []
             for n, cartao in enumerate(resposta.artifact_results):
                 inventario = str(cartao.inventory_number or "")
                 ficha = next((f for f in vistos if f"Inventário: {inventario}\n" in f or f"Inventário: {inventario} " in f.split("\n", 1)[0] + " "), "")
-                if extra.get("CHAT_CARD_SUMMARIES"):
-                    frase = cartao.card_summary
-                else:   # a frase da linha N da lista
-                    frase = re.split(r"\s[–—-]\s|:\s", linhas[n], maxsplit=1)[-1].replace("*", "") if n < len(linhas) else None
+                frase = cartao.card_summary
                 da_ficha = bool(frase) and frase == s._first_sentence(cartao.description)
                 visto = ficha + ("\n" + caso["pedido"] if vistos.get(ficha, {}).get("com_pedido") else "")
                 cartoes.append({

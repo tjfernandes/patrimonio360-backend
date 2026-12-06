@@ -341,7 +341,7 @@ def answer_list_plan(retrieval_context: str, language: str | None = None) -> str
     return "\n".join([head.format(count=len(names)), *(f"{n}. {name} –" for n, name in enumerate(names, start=1))])
 
 
-# ----- O pré-processamento escreve o rascunho e a AMÁLIA só o reescreve (CHAT_DRAFT_THEN_REWRITE) ----- #
+# ----- O pré-processamento escreve o rascunho e a AMÁLIA só o reescreve ----- #
 #
 # Redações medidas a 2026-11-20 com o Qwen3-VL-8B e a AMÁLIA reais (scripts/medir_lista_da_resposta.py,
 # variante «rascunho»; docs/rascunho-e-reescrita.md). A frase de cada peça pede-se com a ficha dessa peça e mais nenhuma:
@@ -351,7 +351,7 @@ def answer_list_plan(retrieval_context: str, language: str | None = None) -> str
 
 
 def _card_summary_prompt(*, user_message: str | None, card: str, language: str | None) -> str:
-    """O texto do cartão de uma peça (CHAT_CARD_SUMMARIES): o que a peça é e, quando o pedido pergunta por uma
+    """O texto do cartão de uma peça: o que a peça é e, quando o pedido pergunta por uma
     coisa que a ficha responde, o que a ficha diz. Sem exemplos com objetos: o modelo copiava-os."""
     if _normalize_language(language) == "en":
         asked = f"The visitor asked:\n«{user_message}»\n\n" if user_message else ""
@@ -396,45 +396,14 @@ def _card_summary_prompt(*, user_message: str | None, card: str, language: str |
     )
 
 
-def build_draft_sentence_prompt(
-    *, user_message: str | None, card: str, language: str | None = None, card_summary: bool = False
-) -> str:
-    """A frase muito breve de uma peça, só com a ficha dela (`card`, um cartão compacto).
-    `user_message` None: sem o pedido (pergunta pelo aspeto, com o aspeto no cartão).
-    `card_summary`: a frase vai no cartão da peça e não numa lista do texto (CHAT_CARD_SUMMARIES)."""
-    if card_summary:
-        return _card_summary_prompt(user_message=user_message, card=card, language=language)
-    if _normalize_language(language) == "en":
-        asked = f"The visitor asked:\n«{user_message}»\n\n" if user_message else ""
-        return split_at(
-            (
-                f"You are the pre-processor of a museum guide. {asked}"
-                "Below is the record of one of the objects the visitor will be shown. Say very briefly what the object is: "
-                "one sentence of at most 15 words, in English, using only what is in the record. Do not repeat the title, "
-                "do not give the inventory number and do not mention the virtual tour or rooms.\n"
-                'Answer with JSON only: {"frase": "..."}\n\n'
-                f"RECORD:\n{card}"
-            ),
-            "RECORD:\n",
-        )
-    asked = f"O visitante pediu:\n«{user_message}»\n\n" if user_message else ""
-    return split_at(
-        (
-            f"És o pré-processador de um guia de museu. {asked}"
-            "Abaixo está a ficha de uma das peças que lhe vão ser mostradas. Diz muito brevemente o que a peça é: uma frase "
-            "com no máximo 15 palavras, em português de Portugal, só com o que está na ficha. Não repitas o título, não digas "
-            "o número de inventário e não fales da visita virtual nem de salas. Escreve como se escreve em Portugal: "
-            "não uses o gerúndio (formas acabadas em -ando, -endo, -indo); em vez dele usa «a» com o infinitivo ou «que» "
-            "com o verbo. Não omitas os artigos.\n"
-            'Responde só com JSON: {"frase": "..."}\n\n'
-            f"FICHA:\n{card}"
-        ),
-        "FICHA:\n",
-    )
+def build_draft_sentence_prompt(*, user_message: str | None, card: str, language: str | None = None) -> str:
+    """O texto do cartão de uma peça, só com a ficha dela (`card`, um cartão compacto).
+    `user_message` None: sem o pedido (pergunta pelo aspeto, com o aspeto no cartão)."""
+    return _card_summary_prompt(user_message=user_message, card=card, language=language)
 
 
 def _answer_opening_prompt(*, user_message: str, cards: str, language: str | None) -> str:
-    """O texto da resposta quando as peças se dizem nos cartões (CHAT_CARD_SUMMARIES): responde ao que foi perguntado."""
+    """O texto da resposta quando as peças se dizem nos cartões: responde ao que foi perguntado."""
     if _normalize_language(language) == "en":
         return split_at(
             (
@@ -477,38 +446,10 @@ def _answer_opening_prompt(*, user_message: str, cards: str, language: str | Non
     )
 
 
-def build_draft_opening_prompt(
-    *, user_message: str, cards: str, language: str | None = None, card_summaries: bool = False
-) -> str:
-    """A frase de abertura da resposta, com o pedido e os cartões que vão ser mostrados.
-    `card_summaries`: as peças dizem-se nos cartões e a abertura é a resposta toda (CHAT_CARD_SUMMARIES)."""
-    if card_summaries:
-        return _answer_opening_prompt(user_message=user_message, cards=cards, language=language)
-    if _normalize_language(language) == "en":
-        return split_at(
-            (
-                "You are the pre-processor of a museum guide. The visitor asked:\n"
-                f"«{user_message}»\n\n"
-                "Below are the records of the objects the visitor will be shown, in the order they appear. Write one short "
-                "sentence, in English, that introduces them in answer to the request. Do not count the objects, do not list "
-                "them and do not mention the virtual tour.\n"
-                'Answer with JSON only: {"abertura": "..."}\n\n'
-                f"RECORDS:\n{cards}"
-            ),
-            "RECORDS:\n",
-        )
-    return split_at(
-        (
-            "És o pré-processador de um guia de museu. O visitante pediu:\n"
-            f"«{user_message}»\n\n"
-            "Abaixo estão as fichas das peças que lhe vão ser mostradas, pela ordem em que aparecem. Escreve uma frase "
-            "curta, em português de Portugal, que as apresente em resposta ao pedido. Não contes as peças, não as "
-            "enumeres e não fales da visita virtual.\n"
-            'Responde só com JSON: {"abertura": "..."}\n\n'
-            f"FICHAS:\n{cards}"
-        ),
-        "FICHAS:\n",
-    )
+def build_draft_opening_prompt(*, user_message: str, cards: str, language: str | None = None) -> str:
+    """A abertura da resposta, com o pedido e os cartões que vão ser mostrados: é o texto todo, as peças
+    dizem-se nos cartões."""
+    return _answer_opening_prompt(user_message=user_message, cards=cards, language=language)
 
 
 def build_rewrite_prompt(*, museum_name: str | None, draft: str, language: str | None = None) -> str:

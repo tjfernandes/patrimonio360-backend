@@ -26,7 +26,7 @@ from app.services.route_planning.store import RouteStore
 from app.services.route_planning.theme import merge_llm_facets, rule_facets
 from tests import test_model_selects_cards as cards_tests
 from tests import test_route_planning as route_tests
-from tests.test_tour_location import _Base, beside_the_search
+from tests.test_tour_location import _Base, beside_the_search, without_draft
 
 MNAZ_POI = cards_tests.TestEndToEnd.POI_BY_MUSEUM
 
@@ -61,7 +61,7 @@ class _SearchBase(_Base):
             CHAT_ROUTER_MODE="deterministic", CHAT_STREAM_FINAL_ANSWER=False, CHAT_RETRIEVAL_RESULTS_PAGE_SIZE=8,
         )
         values.update(flags)
-        service = self._service(self._settings(**values), llm=llm)
+        service = without_draft(self._service(self._settings(**values), llm=llm))
         service.preprocess_llm_service = pre
         service.opensearch_gateway = cards_tests._SearchGateway()
         docs = self.DOCS
