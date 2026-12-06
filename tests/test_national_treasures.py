@@ -239,16 +239,14 @@ def _service(**flags) -> ChatService:
 
 
 class TestCards(unittest.TestCase):
-    def test_field_on_results_and_groups(self) -> None:
+    def test_field_on_results(self) -> None:
         service = _service()
         docs = [
             {"artifact_id": "a-1874", "inventory_number": "1874 Pint", "title": "Fuga para o Egipto", "museum_id": "mnaa"},
             {"artifact_id": "a-47", "inventory_number": "47 Pint", "title": "Fuga para o Egipto", "museum_id": "mnaa"},
-            {"artifact_id": "g", "inventory_number": "3 Pint", "title": "x", "museum_id": "mnaa",
-             "group_size": 2, "group_inventory_numbers": ["3 Pint", "2 Pint"], "group_artifact_ids": ["g", "h"]},
         ]
         results = asyncio.run(service._build_artifact_results(museum_slug="mnaa", museum_id="mnaa", artifact_docs=docs))
-        self.assertEqual([r.national_treasure for r in results], [True, False, True])
+        self.assertEqual([r.national_treasure for r in results], [True, False])
         self.assertIs(results[0].model_dump(mode="json")["national_treasure"], True)
 
     def test_compact_card_marks_only_the_treasures(self) -> None:

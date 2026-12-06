@@ -136,6 +136,13 @@ desse caminho. A classificação foi feita flag a flag, mas sem correr o backend
   (`_rewrite_stream`). Numa resposta com rascunho o texto é a abertura do pré-processamento e o modelo final não é
   chamado; o registo `chat.draft.rewritten` deixou de existir (o `chat.draft` já diz quantas frases foram para os
   cartões). O `scripts/medir_frases_dos_cartoes.py` ficou só com a variante `cartoes`.
+- **A junção de fichas iguais do mesmo conjunto** (2026-12-06): `CHAT_COLLAPSE_SET_DUPLICATES`, desligada em
+  produção desde que o frontend passou a juntá-las, e `CHAT_COLLAPSE_FETCH_FACTOR`, que só ela usava. Sai o código
+  que juntava as fichas num cartão e pedia mais candidatos à pesquisa; cada ficha vem no seu cartão e as páginas
+  seguintes pedem pelo `from` do OpenSearch, como já acontecia. Os campos `group_size`, `group_inventory_numbers`
+  e `group_artifact_ids` continuam na resposta, sempre com o valor por omissão, para a forma da resposta não
+  mudar: podem sair quando se confirmar que o frontend não os lê. O teste passou a chamar-se
+  `tests/test_text_retrieval_pages.py`.
 
 As contagens e as listas abaixo são as de 2026-12-05, antes destas saídas.
 

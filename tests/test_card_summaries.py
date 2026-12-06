@@ -72,15 +72,13 @@ class TestDraftWithSummaries(_Base):
         draft = self._draft(thinker, fixed_opening="O museu tem 3 peças de X. São estas:")
         self.assertEqual((draft.opening, draft.fixed_opening, len(thinker.prompts)), ("O museu tem 3 peças de X. São estas:", True, 3))
 
-    def test_pieces_of_the_same_set_get_one_sentence_each_and_a_grouped_card_gets_one(self) -> None:
+    def test_pieces_of_the_same_set_get_one_sentence_each(self) -> None:
         same_set = [ArtifactResult(artifact_id=f"p{n}", inventory_number=f"{n} Cer", title=f"Prato {n}", set_ids=["c:1"], sets=["Serviço"])
                     for n in (1, 2, 3)]
-        grouped = ArtifactResult(artifact_id="g", inventory_number="9 Cer", title="Chávena", group_size=3,
-                                 group_inventory_numbers=["9 Cer", "10 Cer", "11 Cer"], group_artifact_ids=["g", "h", "i"])
         thinker = _Thinker()
-        draft = self._draft(thinker, [*same_set, grouped])
-        self.assertEqual(draft.summaries, ["frase da peça Prato 1.", "frase da peça Prato 2.", "frase da peça Prato 3.", "frase da peça Chávena."])
-        self.assertEqual(sum("FICHA:\n" in prompt for prompt in thinker.prompts), 4)
+        draft = self._draft(thinker, same_set)
+        self.assertEqual(draft.summaries, ["frase da peça Prato 1.", "frase da peça Prato 2.", "frase da peça Prato 3."])
+        self.assertEqual(sum("FICHA:\n" in prompt for prompt in thinker.prompts), 3)
 
     def test_a_card_text_fits_in_three_lines(self) -> None:
         service = self._service_with(_Thinker())
