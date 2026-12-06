@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.core.config import Settings  # noqa: E402
+from app.prompts.parts import SplitPrompt  # noqa: E402
 from app.prompts.chat_prompts import build_final_answer_prompt_v2  # noqa: E402
 from app.schemas.chat import ArtifactResult, ChatMessageRequest  # noqa: E402
 from app.services.chat_service import ChatService  # noqa: E402
@@ -78,12 +79,46 @@ class TestFinalPromptV2(unittest.TestCase):
         self.assertIn("És a Amália", prompt)
         self.assertIn("visible_results_count", prompt)
         self.assertIn("Filtros ativos: {\"category\": \"traje\"}", prompt)
-        self.assertIn("PERGUNTA: Encontra vestidos de noiva", prompt)
-        self.assertIn("PEDIDO INTERPRETADO: vestidos de noiva", prompt)
         self.assertIn("TIPO DE RESPOSTA: pesquisa", prompt)
-        self.assertTrue(prompt.rstrip().endswith("[doc_1] Título: X"))
+        # a forma do guia de RAG da AMÁLIA: as regras, os resultados da pesquisa e, no fim, o pedido
+        self.assertTrue(prompt.endswith(
+            "TIPO DE RESPOSTA: pesquisa\n\n"
+            "Encontrámos 1 resultado para a pesquisa: vestidos de noiva\n\n"
+            "Aqui estão os resultados:\n\n"
+            "CARTÕES CONFIRMADOS:\nvisible_results_count: 2\n[doc_1] Título: X\n\n"
+            "Com base nesta informação responde ao pedido do visitante com os dados relevantes, citando as peças "
+            "pelo título: Encontra vestidos de noiva"
+        ))
+        self.assertNotIsInstance(prompt, SplitPrompt)   # tudo na mensagem do utilizador
         self.assertNotIn("museum_slug", prompt)
         self.assertNotIn("rolling_summary:", prompt)
+
+    def test_the_guide_layout_in_the_other_kinds_of_answer(self) -> None:
+        def prompt(**kwargs):
+            base = dict(museum_name="MNAA", intent="search", mode="rag", rolling_summary="", filters_state={},
+                        user_message="Quem a pintou?", rewritten_query="Quem a pintou?", language="pt",
+                        retrieval_context="[doc_1] Título: Fé | Inventário: 60 Esc\n[doc_2] Título: Caridade | Inventário: 61 Esc")
+            return build_final_answer_prompt_v2(**{**base, **kwargs})
+
+        self.assertIn("Encontrámos 2 resultados para a pesquisa: Quem a pintou?\n\nAqui estão os resultados:", prompt())
+        # a lista decidida fica com as regras, antes dos resultados
+        listed = prompt()
+        self.assertLess(listed.index("LISTA A ESCREVER"), listed.index("Encontrámos 2 resultados"))
+        selected = prompt(intent="selected_artifact_question", retrieval_context="[doc_1] Título: Fé | Inventário: 60 Esc")
+        self.assertIn("O visitante tem esta peça selecionada. Aqui está a ficha dela:\n\nCARTÕES CONFIRMADOS:", selected)
+        self.assertNotIn("Encontrámos", selected)
+        # contexto sem cartões (a nota dos Tesouros Nacionais, a apresentação do museu)
+        note = prompt(retrieval_context="O museu tem 12 Tesouros Nacionais.")
+        self.assertIn("Encontrámos esta informação para a pesquisa: Quem a pintou?", note)
+        talk = prompt(mode="llm_only", retrieval_context="")
+        self.assertTrue(talk.endswith(
+            "Não há resultados de pesquisa para este pedido.\n\nCARTÕES CONFIRMADOS:\n(nenhum)\n\n"
+            "Responde ao pedido do visitante: Quem a pintou?"))
+        chosen = prompt(select_cards=True)
+        self.assertLess(chosen.index("citando as peças pelo título: Quem a pintou?"), chosen.index("[[cartões:"))
+        english = prompt(language="en", user_message="Who painted it?", rewritten_query="Who painted it?")
+        self.assertIn("We found 2 results for the search: Who painted it?\n\nHere are the results:\n\nCONFIRMED CARDS:", english)
+        self.assertTrue(english.endswith("naming the objects by their title: Who painted it?"))
 
     def test_no_cards_and_selected_and_conversation_kinds(self) -> None:
         empty = build_final_answer_prompt_v2(

@@ -781,6 +781,11 @@ def build_final_answer_prompt_v2(
     `select_cards`: só os cartões que o modelo indicar no bloco final ficam
     visíveis, e o pedido do bloco fecha o prompt.
 
+    A ordem é a do guia de RAG da AMÁLIA: as regras, os resultados da
+    pesquisa («Encontrámos N resultados para a pesquisa: …») e, no fim, o
+    pedido do visitante com a instrução de responder com base neles
+    (docs/resposta-final-na-forma-do-guia.md).
+
     Numa pesquisa de texto sem nenhum cartão, o prompt fica reduzido à
     identidade, à instrução de «não encontrei» e à pergunta. Com qualquer
     contexto (cartões, nota dos Tesouros Nacionais, apresentação do museu) ou
@@ -806,13 +811,17 @@ def build_final_answer_prompt_v2(
     else:
         kind = "search" if en else "pesquisa"
 
-    if not (retrieval_context or "").strip() and kind == ("search" if en else "pesquisa"):
+    query = (rewritten_query or "").strip() or (user_message or "").strip()
+    asked = (user_message or "").strip()
+    context = (retrieval_context or "").strip()
+
+    if not context and kind == ("search" if en else "pesquisa"):
+        # Sem resultados não há o que pôr na forma do guia: fica a redação medida a 2026-11-16 (ver _NO_CARDS_PT).
         parts = template.format(museum_name=name).split("\n")[:2]  # identidade; língua e tom
         parts.append(_NO_CARDS_EN if en else _NO_CARDS_PT)
-        parts.append(("QUESTION: " if en else "PERGUNTA: ") + (user_message or "").strip())
-        rewrite = (rewritten_query or "").strip()
-        if rewrite and rewrite.casefold() != (user_message or "").strip().casefold():
-            parts.append(("INTERPRETED REQUEST: " if en else "PEDIDO INTERPRETADO: ") + rewrite)
+        parts.append(("QUESTION: " if en else "PERGUNTA: ") + asked)
+        if query.casefold() != asked.casefold():
+            parts.append(("INTERPRETED REQUEST: " if en else "PEDIDO INTERPRETADO: ") + query)
         return "\n".join(parts)
 
     instructions = template.format(museum_name=name)
@@ -823,15 +832,15 @@ def build_final_answer_prompt_v2(
         old, new = (_UP_TO_THREE_EN, _ALL_CARDS_EN) if en else (_UP_TO_THREE_PT, _ALL_CARDS_PT)
         lists_every_card = old in instructions
         instructions = instructions.replace(old, new)
-    parts = [instructions]
+    system = [instructions]
     if national_treasures:
-        parts.append(_NATIONAL_TREASURE_RULE_EN if en else _NATIONAL_TREASURE_RULE_PT)
+        system.append(_NATIONAL_TREASURE_RULE_EN if en else _NATIONAL_TREASURE_RULE_PT)
     if modality in {"image", "model"}:
         source = (
             ("the uploaded image" if modality == "image" else "views of the uploaded 3D model") if en
             else ("a imagem enviada" if modality == "image" else "vistas do modelo 3D enviado")
         )
-        parts.append(
+        system.append(
             (
                 f"This is a visual search: the cards are the collection objects whose photographs look most like {source}. "
                 "You did not see the upload: never describe details that are not in the cards. Similarity does not prove "
@@ -847,14 +856,14 @@ def build_final_answer_prompt_v2(
             )
         )
     if use_history_for_answer and (rolling_summary or "").strip():
-        parts.append(
+        system.append(
             ("Earlier conversation (auxiliary only, never a source of facts): " if en
              else "Conversa anterior (apenas auxiliar, nunca fonte de factos): ")
             + rolling_summary.strip()
         )
     active_filters = {k: v for k, v in (filters_state or {}).items() if v not in (None, "", [], {})}
     if active_filters:
-        parts.append(("Active filters: " if en else "Filtros ativos: ") + json.dumps(active_filters, ensure_ascii=False))
+        system.append(("Active filters: " if en else "Filtros ativos: ") + json.dumps(active_filters, ensure_ascii=False))
     if visual_answer_rule:
         # o pedido não vai no prompt: com ele à vista, a AMÁLIA dizia de cada peça o que o visitante pediu
         rule = _VISUAL_ANSWER_RULE_EN if en else _VISUAL_ANSWER_RULE_PT
@@ -862,22 +871,59 @@ def build_final_answer_prompt_v2(
             old, new = (_VISUAL_UP_TO_THREE_EN, _VISUAL_ALL_CARDS_EN) if en else (_VISUAL_UP_TO_THREE_PT, _VISUAL_ALL_CARDS_PT)
             lists_every_card = lists_every_card or old in rule
             rule = rule.replace(old, new)
-        parts.append(rule)
-    else:
-        parts.append(("QUESTION: " if en else "PERGUNTA: ") + (user_message or "").strip())
-        cleaned_rewrite = (rewritten_query or "").strip()
-        if cleaned_rewrite and cleaned_rewrite.casefold() != (user_message or "").strip().casefold():
-            parts.append(("INTERPRETED REQUEST: " if en else "PEDIDO INTERPRETADO: ") + cleaned_rewrite)
-    parts.append(("ANSWER TYPE: " if en else "TIPO DE RESPOSTA: ") + kind)
-    context = (retrieval_context or "").strip()
+        system.append(rule)
+    system.append(("ANSWER TYPE: " if en else "TIPO DE RESPOSTA: ") + kind)
     if lists_every_card and not select_cards:
         # só quando a instrução manda falar de todos os cartões e eles já estão escolhidos.
-        # Antes dos cartões: com a lista no fim do prompt a resposta abria com «Amália:».
+        # Com as regras, antes dos cartões: com a lista no fim do prompt a resposta abria com «Amália:».
         plan = answer_list_plan(context, resolved_language)
         if plan:
-            parts.append(plan)
-    parts.append("CONFIRMED CARDS:" if en else "CARTÕES CONFIRMADOS:")
-    parts.append(context if context else ("(none)" if en else "(nenhum)"))
+            system.append(plan)
+
+    # A forma do guia de RAG da AMÁLIA (https://amalia-llm.github.io/rag.html): depois das regras, os
+    # resultados da pesquisa, e o pedido do visitante no fim, com a instrução de responder com base neles.
+    # Tudo na mensagem do utilizador: com as regras na mensagem de sistema, 5 de 150 respostas não paravam
+    # («A ficha não indica…» até ao limite de tokens). docs/resposta-final-na-forma-do-guia.md, 2026-12-06.
+    count = len(_CARD_LABEL.findall(context))
+    selected = intent == "selected_artifact_question"
+    if en:
+        if selected and context:
+            found = "The visitor has this object selected. Here is its record:"
+        elif count and visual_answer_rule:
+            found = f"We found {count} result{'s' if count != 1 else ''} for the visitor's search.\n\nHere are the results:"
+        elif count:
+            found = f"We found {count} result{'s' if count != 1 else ''} for the search: {query}\n\nHere are the results:"
+        elif context:
+            found = f"We found this information for the search: {query}"
+        else:
+            found = "There are no search results for this request."
+        closing = (
+            "Based on this information, answer the visitor, naming the objects by their title."
+            if visual_answer_rule else
+            (f"Based on this information, answer the visitor's request with the relevant facts, naming the objects by their title: {asked}"
+             if context else f"Answer the visitor's request: {asked}")
+        )
+    else:
+        if selected and context:
+            found = "O visitante tem esta peça selecionada. Aqui está a ficha dela:"
+        elif count and visual_answer_rule:
+            found = f"Encontrámos {count} resultado{'s' if count != 1 else ''} para a pesquisa do visitante.\n\nAqui estão os resultados:"
+        elif count:
+            found = f"Encontrámos {count} resultado{'s' if count != 1 else ''} para a pesquisa: {query}\n\nAqui estão os resultados:"
+        elif context:
+            found = f"Encontrámos esta informação para a pesquisa: {query}"
+        else:
+            found = "Não há resultados de pesquisa para este pedido."
+        closing = (
+            "Com base nesta informação responde ao visitante, citando as peças pelo título."
+            if visual_answer_rule else
+            (f"Com base nesta informação responde ao pedido do visitante com os dados relevantes, citando as peças pelo título: {asked}"
+             if context else f"Responde ao pedido do visitante: {asked}")
+        )
+    user = [found, "", "CONFIRMED CARDS:" if en else "CARTÕES CONFIRMADOS:", context if context else ("(none)" if en else "(nenhum)"), "", closing]
     if select_cards:
-        parts.append(card_selection_instruction(resolved_language))
-    return "\n".join(parts)
+        user.append(card_selection_instruction(resolved_language))
+    return "\n".join([*system, "", *user])
+
+
+_CARD_LABEL = re.compile(r"(?m)^\[doc_\d+\] ")

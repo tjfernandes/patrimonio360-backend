@@ -189,6 +189,8 @@ class TestVisualCardFacts(_Base):
         self.assertIn("PERGUNTA: o visitante descreveu o aspeto das peças que procura", prompt)
         self.assertIn("Não vês o que ele escreveu", prompt)
         self.assertLess(prompt.index("Não vês o que ele escreveu"), prompt.index("CARTÕES CONFIRMADOS:"))
+        self.assertIn("para a pesquisa do visitante.\n\nAqui estão os resultados:", prompt)
+        self.assertTrue(prompt.endswith("Com base nesta informação responde ao visitante, citando as peças pelo título."))
         self.assertIn("cores principais: branco", prompt)
         # a escolha dos cartões continua a ver o pedido
         self.assertIn("encontra estatuas brancas", pre.card_prompts[-1])
@@ -203,7 +205,7 @@ class TestVisualCardFacts(_Base):
             with self.subTest(**{k: v for k, v in kwargs.items() if k != "gateway"}):
                 llm, pre = _FinalLLM("Encontrei."), _TwoLLM({"cartoes": ["doc_2"]}, {"doc_1": "sim"})
                 self._ask(self._search_service(llm, pre, **kwargs))
-                self.assertIn("PERGUNTA: encontra estatuas brancas", llm.prompts[0])
+                self.assertTrue(llm.prompts[0].endswith("citando as peças pelo título: encontra estatuas brancas"))
                 self.assertNotIn("Não vês o que ele escreveu", llm.prompts[0])
 
     def test_answer_rule_in_english(self) -> None:
