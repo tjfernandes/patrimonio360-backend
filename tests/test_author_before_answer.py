@@ -67,7 +67,7 @@ class _Flow(_Base):
 
     def _flow(self, pre: _Pre, text: str = WROTE, *, draft: bool = False, **settings):
         base = dict(
-            CHAT_COMPACT_ANSWER_CONTEXT=True, CHAT_ROUTER_MODE="deterministic", CHAT_STREAM_FINAL_ANSWER=True,
+            CHAT_COMPACT_ANSWER_CONTEXT=True, CHAT_ROUTER_MODE="deterministic", 
             CHAT_RETRIEVAL_RESULTS_PAGE_SIZE=8,
         )
         base.update(settings)
@@ -209,9 +209,12 @@ class TestAuthorBeforeAnswer(_Flow):
         self.assertEqual((response.reply, streamed, len(llm.prompts)), (MIXED, MIXED, 1))
 
     def test_without_streaming_the_answer_is_the_same(self) -> None:
-        service, llm = self._flow(_Pre(cards=self.ALL), CHAT_STREAM_FINAL_ANSWER=False)
-        response, streamed = self._ask(service)
-        self.assertEqual((response.reply, streamed, len(llm.prompts)), (f"{OPENING}\n\n{FULL}", "", 1))
+        # um pedido sem canal SSE: nada é enviado e a resposta é a mesma
+        service, llm = self._flow(_Pre(cards=self.ALL))
+        request = self._request("Mostra-me obras de Gregório Lopes.", museum_slug="mnaa", museum_id="mnaa",
+                                museum_name="Museu Nacional de Arte Antiga")
+        response = asyncio.run(service.handle_message(request))
+        self.assertEqual((response.reply, len(llm.prompts)), (f"{OPENING}\n\n{FULL}", 1))
 
     def test_every_card_is_still_named(self) -> None:
         service, llm = self._flow(_Pre(cards=self.ALL))

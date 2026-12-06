@@ -27,7 +27,6 @@ class Settings(BaseSettings):
     # Os que ainda são flag; desligados reproduzem o comportamento do estudo.
     # (A saudação sem LLM, o «ver mais» por template e a gramática dos números
     # de inventário já são comportamento fixo.)
-    CHAT_STREAM_FINAL_ANSWER: bool = False          # tokens da resposta final por SSE
     CHAT_COMPACT_ANSWER_CONTEXT: bool = False       # cartões compactos + prompt final PT v2
     # off | log — verifica títulos/inventários citados | repair — log + repõe
     # inventários abreviados que correspondem a um único cartão («71 CMP/MNSR»)

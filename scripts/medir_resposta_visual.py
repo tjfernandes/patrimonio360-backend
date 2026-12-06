@@ -78,7 +78,7 @@ async def _sem_ficha_do_autor(*_args, **_kwargs):
 
 
 def servico() -> ChatService:
-    settings = Settings(QUERY_LOG_ENABLED=False, BACKEND_LOG_ENABLED=False, CHAT_STREAM_FINAL_ANSWER=False)
+    settings = Settings(QUERY_LOG_ENABLED=False, BACKEND_LOG_ENABLED=False)
     s = object.__new__(ChatService)
     s.settings = settings
     s._author_card_for_response = _sem_ficha_do_autor

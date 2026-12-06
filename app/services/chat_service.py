@@ -1801,11 +1801,7 @@ class ChatService:
         *,
         query_id: str,
     ) -> Callable[[], Callable[[str], Awaitable[None]]] | None:
-        if (
-            self.settings.CHAT_STREAM_FINAL_ANSWER
-            and status_cb is not None
-            and requested_format.type == "text"
-        ):
+        if status_cb is not None and requested_format.type == "text":
             return self._make_token_emitter(status_cb, query_id=query_id)
         return None
 
@@ -6481,16 +6477,12 @@ class ChatService:
         )
         await self._emit_status(status_cb, "status.generating_final_answer", language=language)
 
-        # Quick win LLM-03: com CHAT_STREAM_FINAL_ANSWER e um canal SSE ativo,
-        # os tokens da resposta final seguem para o cliente à medida que
-        # chegam; o evento `result` (texto sanitizado) continua a ser o payload
-        # autoritativo. Pedidos não-stream e formatos JSON ficam como estavam.
+        # Com um canal SSE ativo, os tokens da resposta final seguem para o
+        # cliente à medida que chegam; o evento `result` (texto sanitizado)
+        # continua a ser o payload autoritativo. Pedidos sem stream e formatos
+        # JSON não enviam tokens.
         stream_cb_factory = None
-        if (
-            self.settings.CHAT_STREAM_FINAL_ANSWER
-            and status_cb is not None
-            and requested_format.type == "text"
-        ):
+        if status_cb is not None and requested_format.type == "text":
             stream_cb_factory = self._make_token_emitter(status_cb, query_id=query_id)
             if select_cards:
                 stream_cb_factory = self._card_selection_stream_factory(stream_cb_factory)

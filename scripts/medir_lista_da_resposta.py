@@ -50,7 +50,7 @@ AUTOR = {"pedido": "Encontra obras de machado de castro",
 # o pedido como foi feito em produção a 2026-11-20: era com este que as linhas falavam da visita virtual
 AUTOR_MUSEU = dict(AUTOR, pedido="Encontra as obras de Machado de Castro neste museu?")
 VISITA = re.compile(r"(?i)visita\s+virtual|\b[nd]esta\s+visita\b|\b[nd]a\s+visita\b")
-VARIANTES = {"lista": {"CHAT_STREAM_FINAL_ANSWER": True}}
+VARIANTES = {"lista": {}}
 ITEM = re.compile(r"^[ \t]*(?:\d+[.)]|[-•*])[ \t]+(?P<body>\S.*)$")
 
 
@@ -95,8 +95,7 @@ async def _sem_rascunho(**_kwargs):
 
 
 def servico(extra) -> ChatService:
-    settings = Settings(**{**dict(QUERY_LOG_ENABLED=False, BACKEND_LOG_ENABLED=False,
-                                  CHAT_STREAM_FINAL_ANSWER=False), **extra})
+    settings = Settings(**{**dict(QUERY_LOG_ENABLED=False, BACKEND_LOG_ENABLED=False), **extra})
     s = object.__new__(ChatService)
     s.settings = settings
     s._author_card_for_response = _sem_ficha_do_autor
