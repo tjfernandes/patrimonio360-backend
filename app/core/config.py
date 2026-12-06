@@ -207,12 +207,9 @@ class Settings(BaseSettings):
     CHAT_HISTORY_WINDOW: int = 8
     CHAT_SESSION_TTL_SECONDS: int = 3600
     CHAT_ROLLING_SUMMARY_MAX_CHARS: int = 600
-    CHAT_ENABLE_RAG: bool = True
-    CHAT_ENABLE_LLM_LEXICAL_QUERY: bool = True
     CHAT_PREWARM_ON_STARTUP: bool = False
     CHAT_PREWARM_INCLUDE_MULTIMODAL: bool = True
     CHAT_PREWARM_INCLUDE_MULTIVIEW_WORKER: bool = False
-    CHAT_USE_QUERY_EMBEDDINGS: bool = True
     CHAT_RETRIEVAL_EMBEDDING_ONLY: bool = False
     CHAT_RETRIEVAL_CANDIDATES: int = 15
     CHAT_RETRIEVAL_TOP_K: int = 5
@@ -257,9 +254,6 @@ class Settings(BaseSettings):
     # pesquisa documental de artefactos com peso reduzido.
     MULTIMODAL_I2I_WEIGHT: float = 1.0
     MULTIMODAL_IMAGE_TEXT_ARTIFACT_WEIGHT: float = 0.5
-    # E9: ramos múltiplos numa mensagem usam _msearch (erros por ramo isolados;
-    # fallback automático para queries separadas em falha transport-level).
-    MULTIMODAL_USE_MSEARCH: bool = True
     # E10: preferência in_tour APÓS a fusão — um resultado in_tour sobe no
     # máximo uma posição quando a diferença de fusion_score é <= margem.
     # 0.0 desliga a política. Nunca altera scores nem introduz candidatos.
@@ -471,7 +465,6 @@ class Settings(BaseSettings):
     MULTIVIEW_RENDER_STRATEGY: str = "adaptive"
     MULTIVIEW_RENDER_OVERSAMPLE: int = 320
     MULTIVIEW_RENDER_ORBIT_MARGIN: float = 1.35
-    MULTIVIEW_RENDER_ENSURE_TOP: bool = True
     MULTIVIEW_RENDER_DELAY_MS: int = 8
     MULTIVIEW_SAVE_LAST_VIEWS: bool = True
     MULTIVIEW_LAST_VIEWS_DIR: str = "tmp/multiview_last_views"
@@ -549,15 +542,13 @@ class Settings(BaseSettings):
     # hotspot do ficheiro. Só contam as localizações do mesmo sítio que a
     # identificação mais segura: panoramas ligados a ela por vizinhos a
     # TOUR_TARGETS_CLOSEST_VIEW_HOPS ligações ou menos em que a peça também
-    # foi localizada (as de outra zona são quase sempre uma peça parecida).
-    # Desligada, a escolha é a de antes (2026-11-20).
-    TOUR_TARGETS_CLOSEST_VIEW: bool = True
+    # foi localizada (as de outra zona são quase sempre uma peça parecida)
+    # (2026-11-20).
     TOUR_TARGETS_CLOSEST_VIEW_HOPS: int = 2
     # Percursos temáticos gerados em conversa (2026-11-09, app/services/route_planning/).
     # Os séculos e anos propostos pelo LLM do tema só entram quando o pedido fala
     # de época (século, anos, um ano de 4 dígitos): «30 minutos» não é uma época.
     ROUTE_STOPS_INDEX: str = "cultural_heritage_tour_stops_v1"   # paragens enriquecidas (indexer)
-    ROUTE_THEME_LLM: bool = True          # o LLM completa as facetas que as regras não apanharam (JSON)
     ROUTE_THEME_MAX_TOKENS: int = 600     # o JSON do tema não cabe nos LLM_MAX_TOKENS_JSON do chat (200 cortava-o)
     ROUTE_CANDIDATES: int = 120           # candidatos depois da fusão (chega para 50 paragens + focos)
     ROUTE_BRANCH_SIZE: int = 120          # resultados pedidos a cada ramo

@@ -5830,7 +5830,6 @@ class ChatService:
         if (
             selected_artifact
             and selected_context_mode == "selected_artifact"
-            and self.settings.CHAT_ENABLE_RAG
         ):
             await self._emit_status(status_cb, "status.searching_collection", language=language)
             retrieval_started_at = time.monotonic()
@@ -5886,7 +5885,6 @@ class ChatService:
         elif (
             selected_artifact
             and selected_context_mode == "anchored_similarity"
-            and self.settings.CHAT_ENABLE_RAG
         ):
             await self._emit_status(status_cb, "status.searching_collection", language=language)
             retrieval_started_at = time.monotonic()
@@ -5944,7 +5942,7 @@ class ChatService:
                         image_hits=artifact_image_hits,
                         artifact_docs=retrieved_docs,
                     )
-        elif router_decision["mode"] == "rag" and self.settings.CHAT_ENABLE_RAG:
+        elif router_decision["mode"] == "rag":
             # A query de retrieval e a rewritten do router (resolve follow-ups
             # com o contexto: "e de linho?" -> "vestidos de linho") quando passa
             # os guardrails; senao a mensagem do utilizador. Alimenta embedding,
@@ -10116,20 +10114,14 @@ class ChatService:
         embedding_query = original_search_query
         query_rewrite_source = "heuristic"
 
-        # CHAT_ENABLE_LLM_LEXICAL_QUERY estava declarado e documentado mas nunca
-        # era lido (auditoria 2026-09-14, achado §6). Passa a ser honrado:
-        # desligado, a query lexical é só a heurística (poupa ~0,35–0,46 s de
-        # ida ao LLM remoto por pesquisa). Default True = comportamento histórico.
-        if self.settings.CHAT_ENABLE_LLM_LEXICAL_QUERY:
-            llm_lexical_query, _ = await self._rewrite_retrieval_query_with_llm(
-                query=search_query,
-                museum_slug=museum_slug,
-                museum_id=museum_id,
-                filters=filters,
-                sort=sort,
-            )
-        else:
-            llm_lexical_query = ""
+        # o modelo resume o pedido em palavras-chave; quando falha fica a heurística
+        llm_lexical_query, _ = await self._rewrite_retrieval_query_with_llm(
+            query=search_query,
+            museum_slug=museum_slug,
+            museum_id=museum_id,
+            filters=filters,
+            sort=sort,
+        )
         if llm_lexical_query:
             llm_lexical_query = self._strip_temporal_expression_from_query(
                 llm_lexical_query,
@@ -10147,38 +10139,28 @@ class ChatService:
 
         tour_scope_filter_payload = self._tour_scope_filter_payload(tour_scope_expression)
 
-        if self.settings.CHAT_USE_QUERY_EMBEDDINGS:
-            try:
-                # com a instrução «query» do modelo de embeddings: o índice foi embebido como documento
-                query_embedding = await self.embedding_provider.embed_text(embedding_query, as_query=True)
-            except NotImplementedError:
-                log_event(
-                    logger,
-                    logging.WARNING,
-                    "chat.retrieval.embedding.unsupported",
-                    museum_slug=museum_slug,
-                    museum_id=museum_id,
-                    query_chars=len(embedding_query),
-                )
-                return "", 0, [], {}
-            except Exception as exc:
-                log_event(
-                    logger,
-                    logging.WARNING,
-                    "chat.retrieval.embedding.error",
-                    museum_slug=museum_slug,
-                    museum_id=museum_id,
-                    query_chars=len(embedding_query),
-                    error=exc,
-                )
-                return "", 0, [], {}
-        else:
+        try:
+            # com a instrução «query» do modelo de embeddings: o índice foi embebido como documento
+            query_embedding = await self.embedding_provider.embed_text(embedding_query, as_query=True)
+        except NotImplementedError:
             log_event(
                 logger,
-                logging.INFO,
-                "chat.retrieval.embedding.disabled",
+                logging.WARNING,
+                "chat.retrieval.embedding.unsupported",
                 museum_slug=museum_slug,
                 museum_id=museum_id,
+                query_chars=len(embedding_query),
+            )
+            return "", 0, [], {}
+        except Exception as exc:
+            log_event(
+                logger,
+                logging.WARNING,
+                "chat.retrieval.embedding.error",
+                museum_slug=museum_slug,
+                museum_id=museum_id,
+                query_chars=len(embedding_query),
+                error=exc,
             )
             return "", 0, [], {}
 
@@ -12754,28 +12736,26 @@ class ChatService:
         """Alvos de «Ver na tour» para estes n.ºs de inventário: os hotspots do
         mapa dos POIs e, para as peças sem hotspot, a posição em que a
         indexação offline as localizou num panorama (só
-        localizações definitivas, ver PanoramaObjectStore.locate). Com
-        TOUR_TARGETS_CLOSEST_VIEW, de uma peça vista em vários panoramas sai o
-        mais próximo dela; `objects=False` fica só pelos hotspots."""
+        localizações definitivas, ver PanoramaObjectStore.locate). De uma
+        peça vista em vários panoramas sai o mais próximo dela;
+        `objects=False` fica só pelos hotspots."""
         inventories = [str(i or "").strip() for i in inventories if str(i or "").strip()]
         if not inventories:
             return []
         nav = self.tour_navigation_service
-        closest = bool(getattr(self.settings, "TOUR_TARGETS_CLOSEST_VIEW", True))
         store: PanoramaObjectStore | None = None
-        if closest or objects:
-            try:
-                store = self._get_panorama_object_store()
-            except Exception:  # sem pasta de objetos não se perde o resto
-                store = None
+        try:
+            store = self._get_panorama_object_store()
+        except Exception:  # sem pasta de objetos não se perde o resto
+            store = None
         resolved = self._hotspot_target_dicts(
-            museum_slug=museum_slug, museum_id=museum_id, inventories=inventories, store=store if closest else None,
+            museum_slug=museum_slug, museum_id=museum_id, inventories=inventories, store=store,
         )
         if not objects or store is None:
             return resolved
         covered = {nav.normalize_inventory_key(str(t.get("inventory_id") or "")) for t in resolved}
         min_score = float(getattr(self.settings, "TOUR_OBJECT_TARGETS_MIN_SCORE", 0.80))
-        nearby = self._nearby_panoramas(museum_slug) if closest else None
+        nearby = self._nearby_panoramas(museum_slug)
         for inventory in inventories:
             key = nav.normalize_inventory_key(inventory)
             if not key or key in covered:

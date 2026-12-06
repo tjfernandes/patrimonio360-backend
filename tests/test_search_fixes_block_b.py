@@ -169,7 +169,7 @@ class _NewEmbedder:
 
 def _service(embedder, **flags) -> ChatService:
     service = object.__new__(ChatService)
-    base = dict(_env_file=None, QUERY_LOG_ENABLED=False, BACKEND_LOG_ENABLED=False, CHAT_ENABLE_LLM_LEXICAL_QUERY=False,
+    base = dict(_env_file=None, QUERY_LOG_ENABLED=False, BACKEND_LOG_ENABLED=False,
                 CHAT_RETRIEVAL_TOP_K=8, CHAT_RETRIEVAL_RESULTS_PAGE_SIZE=8)
     base.update(flags)
     service.settings = Settings(**base)

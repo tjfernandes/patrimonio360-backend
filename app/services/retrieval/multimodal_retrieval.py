@@ -309,7 +309,7 @@ class MultimodalTextRetrieval:
         t2i_hits: list[dict[str, Any]] | None = None
         artifact_page = None
         executed_via = "sequential"
-        use_msearch = bool(getattr(self.settings, "MULTIMODAL_USE_MSEARCH", True))
+        use_msearch = t2i_embedding is not None and doc_embedding is not None
         artifact_request_kwargs = dict(
             museum_slug=museum_slug,
             museum_id=museum_id,
@@ -322,7 +322,7 @@ class MultimodalTextRetrieval:
             sort={},
             retrieval_window_size=top_k,
         )
-        if use_msearch and t2i_embedding is not None and doc_embedding is not None:
+        if use_msearch:
             t2i_request = self.gateway.build_similar_images_page_request(
                 museum_slug=museum_slug,
                 museum_id=museum_id,
@@ -345,7 +345,7 @@ class MultimodalTextRetrieval:
             if requires_pipeline:
                 diagnostics["msearch"] = {"skipped": "branch requires search_pipeline"}
                 use_msearch = False
-        if use_msearch and t2i_embedding is not None and doc_embedding is not None:
+        if use_msearch:
             try:
                 msearch_started = time.monotonic()
                 responses = await self.gateway.msearch_requests(

@@ -17,7 +17,7 @@ navegação (chat_service._resolve_target_dicts).
 A mesma peça é quase sempre localizada em vários panoramas (no MNAA, 580 das
 798 peças sem hotspot). «Ver na tour» leva ao panorama em que ela aparece
 maior — o ponto da visita mais perto da peça — e não ao de maior cosseno
-(TOUR_TARGETS_CLOSEST_VIEW, `angular_size`, 2026-11-20).
+(`angular_size`, 2026-11-20).
 """
 from __future__ import annotations
 

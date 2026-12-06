@@ -5,8 +5,8 @@ de percurso («percurso», «roteiro», «visita guiada», «leva-me», «mostra
 pela visita», «tour of», «route», «itinerary»…). As facetas saem do texto
 dobrado por correspondência com o vocabulário visual fechado
 (app/config/visual_vocabulary.json) e por expressões regulares para séculos,
-intervalos de anos, número de paragens e orçamento de tempo. O LLM
-(ROUTE_THEME_LLM) só acrescenta o que as regras não apanharam, e só valores
+intervalos de anos, número de paragens e orçamento de tempo. O LLM só
+acrescenta o que as regras não apanharam, e só valores
 do vocabulário; sem LLM o percurso sai na mesma.
 """
 from __future__ import annotations

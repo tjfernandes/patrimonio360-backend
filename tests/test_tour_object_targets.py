@@ -239,7 +239,7 @@ class TestDetailContextTargets(_WithObjects):
         self.assertIsNone(item.navigation_target)
 
 
-# ----- A vista mais próxima da peça (TOUR_TARGETS_CLOSEST_VIEW, 2026-11-20) ----- #
+# ----- A vista mais próxima da peça (2026-11-20) ----- #
 
 # Uma visita em fila: a — b — c — d — e — f, mais as salas dos hotspots do
 # test_tour_location (Música ao lado da Música 2; Cantonal ao lado da Cantonal 2).
@@ -359,10 +359,6 @@ class TestClosestTargets(_WithGraph):
     def test_hops_are_configurable(self) -> None:
         self.assertEqual(self._panorama(self._enabled(TOUR_TARGETS_CLOSEST_VIEW_HOPS=1), "2003"), "pan_a")
 
-    def test_disabled_keeps_the_safest_identification(self) -> None:
-        service = self._enabled(TOUR_TARGETS_CLOSEST_VIEW=False)
-        self.assertEqual([self._panorama(service, i) for i in ("2001", "2003")], ["pan_a", "pan_a"])
-
     def test_without_graph_file_keeps_the_safest_identification(self) -> None:
         (Path(self._tmp.name) / "tour-graph-mnt.json").unlink()
         self.assertEqual(self._panorama(self._enabled(), "2001"), "pan_a")
@@ -383,11 +379,6 @@ class TestClosestTargets(_WithGraph):
         service = self._enabled()
         targets = service._resolve_navigation_targets(museum_slug="mnt", museum_id="mnt", docs=[{"inventory_number": "38090"}, {"inventory_number": "5262"}])
         self.assertEqual([(t.overlay_id, t.panorama_key) for t in targets], [("ov3", "pan_musica_2"), ("ov2", "pan_musica")])
-
-    def test_disabled_keeps_the_first_hotspots(self) -> None:
-        service = self._enabled(TOUR_TARGETS_CLOSEST_VIEW=False)
-        targets = service._resolve_navigation_targets(museum_slug="mnt", museum_id="mnt", docs=[{"inventory_number": "38090"}])
-        self.assertEqual([(t.overlay_id, t.panorama_key) for t in targets], [("ov3", "pan_musica_2")])
 
     def test_hotspots_only_lookup(self) -> None:
         service = self._enabled()

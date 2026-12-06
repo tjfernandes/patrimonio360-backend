@@ -202,8 +202,6 @@ async def _emit(chat: Any, status_cb, key: str, language: str | None) -> None:
 async def interpret_theme(chat: Any, message: str, *, museum_name: str | None, language: str | None) -> ThemeFacets:
     vocabulary = load_vocabulary()
     facets = rule_facets(message, vocabulary=vocabulary)
-    if not bool(getattr(_settings(chat), "ROUTE_THEME_LLM", True)):
-        return facets
     # interpretar o tema é pré-processamento (JSON): vai ao modelo de pré-processamento
     llm = getattr(chat, "preprocess_llm_service", None) or getattr(chat, "llm_service", None)
     if llm is None:
