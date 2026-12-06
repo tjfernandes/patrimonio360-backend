@@ -215,7 +215,7 @@ class TestGroundingFalsePositives(unittest.TestCase):
         self.assertEqual(report["unmatched_inventories"], [])
 
 
-class TestRouterCompactSchema(unittest.TestCase):
+class TestRouterSchema(unittest.TestCase):
     class _JsonLLM:
         def __init__(self, payload: dict) -> None:
             self.payload = payload
@@ -228,9 +228,9 @@ class TestRouterCompactSchema(unittest.TestCase):
             return LLMResponse(text=_json.dumps(self.payload), model="fake", response_format=response_format,
                                parsed_json=self.payload)
 
-    def _route(self, compact: bool, payload: dict, message: str = "e de linho?") -> tuple[dict, str]:
+    def _route(self, payload: dict, message: str = "e de linho?") -> tuple[dict, str]:
         llm = self._JsonLLM(payload)
-        service = _service(_settings(CHAT_ROUTER_COMPACT_SCHEMA=compact), llm=llm)
+        service = _service(_settings(), llm=llm)
         state = service.session_store.load_or_create(conversation_id="c", museum_slug="mnt")
         service.session_store.append_turn(state, role="user", text="encontra vestidos de seda")
         service.session_store.append_turn(state, role="assistant", text="Encontrei 3 vestidos.")
@@ -239,32 +239,21 @@ class TestRouterCompactSchema(unittest.TestCase):
         decision = asyncio.run(service._route_message(payload=_request(message), state=state, context_policy=policy))
         return decision, llm.prompts[0]
 
-    def test_compact_schema_fills_missing_fields_from_policy(self) -> None:
-        decision, prompt = self._route(True, {"mode": "rag", "intent": "refine", "is_follow_up": True,
-                                              "rewritten_query": "vestidos de linho", "filters_delta": {}})
-        self.assertNotIn('"needs_retrieval"', prompt)
-        self.assertIn('"required": ["mode", "intent", "is_follow_up", "rewritten_query", "filters_delta"]', prompt)
-        self.assertEqual(decision["mode"], "rag")
-        self.assertTrue(decision["needs_retrieval"])
-        self.assertTrue(decision["use_history_for_query"])   # da política de contexto («e ...?»)
-        self.assertTrue(decision["carry_filters"])
-        self.assertEqual(decision["reason"], "compact_schema")
-
     def test_llm_router_keeps_elliptical_tour_scope_follow_up(self) -> None:
         # o guardrail do âmbito da visita só desliga o seguimento quando a pergunta tem assunto próprio
-        decision, _ = self._route(True, {"mode": "rag", "intent": "refine", "is_follow_up": True,
+        decision, _ = self._route({"mode": "rag", "intent": "refine", "is_follow_up": True,
                                          "rewritten_query": "vestidos de seda nesta visita", "filters_delta": {}},
                                   message="e nesta visita?")
         self.assertTrue(decision["use_history_for_query"])
         self.assertNotIn("guardrail_tour_scope_query", decision["reason"])
-        decision, _ = self._route(True, {"mode": "rag", "intent": "refine", "is_follow_up": True,
+        decision, _ = self._route({"mode": "rag", "intent": "refine", "is_follow_up": True,
                                          "rewritten_query": "vestidos de seda nesta visita", "filters_delta": {}},
                                   message="o que há nesta visita?")
         self.assertFalse(decision["use_history_for_query"])
         self.assertIn("guardrail_tour_scope_query", decision["reason"])
 
-    def test_full_schema_is_default(self) -> None:
-        _decision, prompt = self._route(False, {"mode": "rag", "intent": "refine", "is_follow_up": True,
+    def test_the_router_asks_for_every_field(self) -> None:
+        _decision, prompt = self._route({"mode": "rag", "intent": "refine", "is_follow_up": True,
                                                 "use_history_for_query": True, "use_history_for_answer": True,
                                                 "carry_filters": True, "carry_sort": True,
                                                 "rewritten_query": "vestidos de linho", "needs_retrieval": True,

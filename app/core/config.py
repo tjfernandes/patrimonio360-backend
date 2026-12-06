@@ -105,13 +105,9 @@ class Settings(BaseSettings):
     # chamado nessas respostas.
     CHAT_CARD_SUMMARIES_REWRITE_OPENING: bool = False
     # Analítica do acervo por regras («qual é a peça mais antiga?», «quantas peças há nesta visita?», «de que
-    # século é a maioria?», «que autor tem mais obras?»): quantos cartões leva a resposta, e se o texto é
-    # redigido pelo LLM a partir dos mesmos factos em vez de sair por template.
+    # século é a maioria?», «que autor tem mais obras?»): quantos cartões leva a resposta. O texto sai por
+    # template.
     CHAT_CATALOGUE_ANALYTICS_CARDS: int = 24
-    CHAT_CATALOGUE_ANALYTICS_LLM_WORDING: bool = False
-    # EXPERIMENTAL, manter desligado: medido em 2026-09-15 sem ganho de tempo
-    # (o 9B enche filters_delta com filtros inventados). Ver PLANO_MELHORIAS §3.
-    CHAT_ROUTER_COMPACT_SCHEMA: bool = False        # router pede 5 campos em vez de 12
     API_PREFIX: str = "/api/v1"
 
     BACKEND_LOG_ENABLED: bool = True
@@ -214,7 +210,6 @@ class Settings(BaseSettings):
     CHAT_RETRIEVAL_CANDIDATES: int = 15
     CHAT_RETRIEVAL_TOP_K: int = 5
     CHAT_RETRIEVAL_RESULTS_PAGE_SIZE: int = 10
-    CHAT_INCLUDE_ORIGIN_HISTORY_IN_LLM_CONTEXT: bool = True
     CHAT_RELATED_ARTIFACTS_PAGE_SIZE: int = 10
     CHAT_RETRIEVAL_PAGINATION_WINDOW: int = 150
     CHAT_IN_TOUR_BOOST: float = 5
