@@ -21,7 +21,7 @@ def apply_profile(settings):
         if item.get('normalization')!='l2':raise ValueError('Only normalized embedding spaces are supported')
         overrides.update({model_key:item.get('local_path') or item['model'],revision_key:item['revision'],index_key:item['index'],dim_key:item['dimension']})
     # Clear legacy model aliases atomically with the new identifiers.
-    overrides.update(TEXT_EMBEDDING_MODEL=None,MULTIMODAL_EMBEDDING_MODEL=None,USE_OPENROUTER_BGE_M3=False)
+    overrides.update(TEXT_EMBEDDING_MODEL=None,MULTIMODAL_EMBEDDING_MODEL=None)
     for role,prefix in [('text_reranker','RERANKER'),('vl_reranker','VL_RERANKER')]:
         rr=profile.get(role)
         overrides['CHAT_ENABLE_RERANKING' if role=='text_reranker' else 'CHAT_ENABLE_VL_RERANKING']=bool(rr)

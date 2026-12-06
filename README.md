@@ -138,7 +138,6 @@ O `.env.example` tem todas as chaves do `.env` de produção, com os mesmos valo
 |---|---|
 | `OPENSEARCH_USERNAME`, `OPENSEARCH_PASSWORD` | acesso ao OpenSearch |
 | `LLM_API_KEY` | chave do LLM; serve também para a API de reserva se `LLM_FALLBACK_API_KEY` ficar vazio |
-| `OPENROUTER_API_KEY` | só com `USE_OPENROUTER_BGE_M3=true` |
 
 Grupos de variáveis:
 

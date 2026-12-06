@@ -150,6 +150,11 @@ desse caminho. A classificação foi feita flag a flag, mas sem correr o backend
   prompt final antigo (`build_final_answer_prompt`, 158 linhas) e o JSON das correspondências de imagem que
   repetia os cartões. Os prompts e os contextos de produção saem iguais aos de `main` em 176 casos comparados.
   `_format_docs_for_prompt` (os cartões em JSON) continua a existir: é usado noutros pedidos ao modelo.
+- **Os embeddings pelo OpenRouter** (2026-12-06): `USE_OPENROUTER_BGE_M3`, desligada em produção, com
+  `OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL` e `OPENROUTER_BGE_MODEL`, que só ela usava. Era do tempo em que o
+  texto era embebido com o BGE-M3 por um serviço externo; a pesquisa usa os modelos Qwen, que são os dos índices.
+  Sai o cliente do OpenRouter (`OpenRouterEmbeddingsClient`, `OpenRouterBGETextEmbedder`). Os modelos de
+  embeddings, os índices e o caminho que corre em produção não mudam.
 
 As contagens e as listas abaixo são as de 2026-12-05, antes destas saídas.
 
