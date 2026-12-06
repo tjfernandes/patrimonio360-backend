@@ -375,7 +375,7 @@ class TestService(_Base):
         ]
 
     def _route_service(self, *, llm=None, **overrides):
-        values = {"ROUTE_THEME_LLM": llm is not None, "ROUTE_MIN_FUSION_SCORE": 0.0}
+        values = {"ROUTE_MIN_FUSION_SCORE": 0.0}
         values.update(overrides)
         settings = self._settings(**values)
         service = self._service(settings, llm=llm)
@@ -502,7 +502,7 @@ class TestService(_Base):
         from tests.test_tour_location import _WordingLLM
 
         llm = _WordingLLM("Este painel…")
-        service = self._route_service(llm=llm, ROUTE_THEME_LLM=False)
+        service = self._route_service(llm=llm)
         response = asyncio.run(service.handle_message(self._request("Faz-me um percurso sobre azul-cobalto", tour_location={"panorama_key": "p1"})))
         assert response.route is not None
         metadata = {"session_id": "s1", "intent": "describe_artifact", "selected_artifact": {"artifact_id": "a-5262", "inventory_number": "5262", "title": "Leque"},
@@ -520,7 +520,7 @@ class TestService(_Base):
         from tests.test_tour_location import _WordingLLM
 
         llm = _WordingLLM("Repare neste painel…")
-        service = self._route_service(llm=llm, ROUTE_THEME_LLM=False)
+        service = self._route_service(llm=llm)
         response = asyncio.run(service.handle_message(self._request("Faz-me um percurso sobre azul-cobalto", tour_location={"panorama_key": "p1"})))
         assert response.route is not None
         first = response.route.stops[0]

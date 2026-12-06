@@ -245,7 +245,7 @@ class TestRoomBeforeRoute(_Base):
         self.stops = [route_tests._stop("a", "p4", "Sala C"), route_tests._stop("b", "p1", "Sala A", kind="object")]
 
     def _route_service(self, **flags) -> ChatService:
-        values = {"ROUTE_THEME_LLM": False, "ROUTE_MIN_FUSION_SCORE": 0.0}
+        values = {"ROUTE_MIN_FUSION_SCORE": 0.0}
         values.update(flags)
         service = self._service(self._settings(**values))
         service.embedding_provider = route_tests._Embeddings()

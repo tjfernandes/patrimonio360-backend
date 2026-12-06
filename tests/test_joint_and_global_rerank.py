@@ -47,7 +47,6 @@ def make_settings(**overrides: Any) -> SimpleNamespace:
         MULTIMODAL_DEBUG=False,
         MULTIMODAL_I2I_WEIGHT=1.0,
         MULTIMODAL_IMAGE_TEXT_ARTIFACT_WEIGHT=0.5,
-        MULTIMODAL_USE_MSEARCH=False,
         MULTIMODAL_IN_TOUR_MARGIN=0.0,
         MULTIMODAL_JOINT_IMAGE_TEXT_TOP_K=7,
         MULTIMODAL_JOINT_IMAGE_TEXT_WEIGHT=1.0,
@@ -118,6 +117,14 @@ class QueueGateway:
         return SimpleNamespace(
             results=list(self.artifact_page), total=len(self.artifact_page), query_body={}
         )
+
+    # Como em produção, o ramo documental pede o search_pipeline, que o _msearch
+    # não aceita: os dois ramos correm um a seguir ao outro.
+    def build_similar_images_page_request(self, **kw):
+        return {"index": "imgs", "body": {}}
+
+    def build_relevant_context_page_request(self, **kw):
+        return {"index": "arts", "body": {}, "search_pipeline": "nlp-search-pipeline"}
 
     async def fetch_artifacts_by_ids(self, **kwargs):
         self.ids_calls.append(kwargs)

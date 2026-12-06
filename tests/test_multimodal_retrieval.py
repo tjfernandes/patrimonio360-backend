@@ -31,7 +31,6 @@ def make_settings(**overrides):
         MULTIMODAL_DEBUG=False,
         MULTIMODAL_I2I_WEIGHT=1.0,
         MULTIMODAL_IMAGE_TEXT_ARTIFACT_WEIGHT=0.5,
-        MULTIMODAL_USE_MSEARCH=False,
         MULTIMODAL_IN_TOUR_MARGIN=0.0,
         OPENSEARCH_INDEX_IMAGE="cultural_heritage_images_v4",
         QWEN_MULTIMODAL_EMBEDDING_MODEL_REVISION="rev123",
@@ -351,6 +350,14 @@ class StubGatewayImageText(StubGateway):
             results=list(self.artifact_page), total=len(self.artifact_page), query_body={}
         )
 
+    # Como em produção, o ramo documental pede o search_pipeline, que o _msearch
+    # não aceita: os dois ramos correm um a seguir ao outro.
+    def build_similar_images_page_request(self, **kw):
+        return {"index": "imgs", "body": {}}
+
+    def build_relevant_context_page_request(self, **kw):
+        return {"index": "arts", "body": {}, "search_pipeline": "nlp-search-pipeline"}
+
 
 class StubProviderImageText(StubProvider):
     def __init__(self, *, text_vector=None, **kw):
@@ -534,7 +541,7 @@ class MsearchStubGateway(StubGatewayImageText):
 class TestMsearchExecution(unittest.TestCase):
     def _fuse(self, gateway):
         service = MultimodalTextRetrieval(
-            settings=make_settings(MULTIMODAL_USE_MSEARCH=True),
+            settings=make_settings(),
             opensearch_gateway=gateway,
             embedding_provider=StubProviderImageText(),
         )

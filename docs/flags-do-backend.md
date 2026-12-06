@@ -116,6 +116,14 @@ desse caminho. A classificação foi feita flag a flag, mas sem correr o backend
   testes da lista passaram a exercitar, com o rascunho em baixo, e que `scripts/medir_lista_da_resposta.py` mede.
   `CHAT_CARD_SUMMARIES_REWRITE_OPENING` (desligada em produção) continua a ser flag: com ela a AMÁLIA reescreve a
   abertura, e é só para isso que fica o código da reescrita (`DraftRewriteMerger`, `build_rewrite_prompt`).
+- **As sete que estavam sempre ligadas** (2026-12-06): `CHAT_ENABLE_RAG`, `CHAT_USE_QUERY_EMBEDDINGS`,
+  `CHAT_ENABLE_LLM_LEXICAL_QUERY`, `MULTIMODAL_USE_MSEARCH`, `MULTIVIEW_RENDER_ENSURE_TOP`, `ROUTE_THEME_LLM` e
+  `TOUR_TARGETS_CLOSEST_VIEW`. Nasceram ligadas e nunca foram desligadas em produção: o chat pesquisa sempre no
+  acervo, por significado, com as palavras-chave que o modelo tira do pedido; o tema dos percursos é completado
+  pelo modelo; o «Ver na tour» leva à vista mais próxima da peça; as vistas 3D incluem a de cima. Só saiu o
+  interruptor: a pesquisa, os modelos e os índices são os mesmos. Na pesquisa por imagem com texto, os dois ramos
+  continuam a correr um a seguir ao outro sempre que o ramo documental pede o `search_pipeline` (é o caso em
+  produção), porque o `_msearch` do OpenSearch não o aceita. `TOUR_TARGETS_CLOSEST_VIEW_HOPS` continua a existir.
 
 As contagens e as listas abaixo são as de 2026-12-05, antes destas saídas.
 

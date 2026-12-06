@@ -215,7 +215,7 @@ class PersistentMultiviewRenderer:
                 "strategy": self.settings.MULTIVIEW_RENDER_STRATEGY,
                 "oversample": int(self.settings.MULTIVIEW_RENDER_OVERSAMPLE),
                 "orbit_margin": float(self.settings.MULTIVIEW_RENDER_ORBIT_MARGIN),
-                "ensure_top": bool(self.settings.MULTIVIEW_RENDER_ENSURE_TOP),
+                "ensure_top": True,
                 "delay_ms": int(self.settings.MULTIVIEW_RENDER_DELAY_MS),
             }
             render_timeout = max(
