@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.core.config import Settings  # noqa: E402
 from app.schemas.chat import ArtifactResult, ChatResultsPageRequest  # noqa: E402
 from app.services.chat_service import ChatService  # noqa: E402
-from tests.test_collapse_set_duplicates import PRODUCAO, _no_reply, _retrieval_service  # noqa: E402
+from tests.test_text_retrieval_pages import PRODUCAO, _no_reply, _retrieval_service  # noqa: E402
 
 
 def _service(**flags) -> ChatService:
@@ -66,7 +66,7 @@ class TestCap(unittest.TestCase):
 
 class TestNextPageSkipsWhatWasShown(unittest.TestCase):
     def _page_two(self, skip):
-        service = _retrieval_service(CHAT_COLLAPSE_SET_DUPLICATES=False)
+        service = _retrieval_service()
         state = service.session_store.load_or_create(conversation_id="d", museum_slug="mnt")
         payload = ChatResultsPageRequest(museum_slug="mnt", museum_id="mnt", conversation_id="d", results_page=2, results_page_size=8)
         request = {"kind": "text", "museum_slug": "mnt", "museum_id": "mnt", "query_text": "q", "lexical_query": "q",
