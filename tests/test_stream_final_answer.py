@@ -1,4 +1,4 @@
-"""Quick win LLM-03 (CHAT_STREAM_FINAL_ANSWER): tokens da resposta final
+"""O streaming da resposta final: tokens da resposta final
 emitidos pelo canal de estado, `result` continua autoritativo, e a ordem
 dos eventos SSE é token…, result, done.
 

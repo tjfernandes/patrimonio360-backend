@@ -143,6 +143,13 @@ desse caminho. A classificação foi feita flag a flag, mas sem correr o backend
   e `group_artifact_ids` continuam na resposta, sempre com o valor por omissão, para a forma da resposta não
   mudar: podem sair quando se confirmar que o frontend não os lê. O teste passou a chamar-se
   `tests/test_text_retrieval_pages.py`.
+- **O streaming e o prompt final** (2026-12-06): `CHAT_STREAM_FINAL_ANSWER` e `CHAT_COMPACT_ANSWER_CONTEXT`, ambas
+  ligadas em produção. Com um canal SSE e formato de texto, os tokens da resposta final seguem para o cliente; um
+  pedido sem canal SSE continua a não os enviar. O contexto da resposta são sempre os cartões compactos e o prompt
+  final é sempre o curto (`build_final_answer_prompt_v2`), também na pesquisa por imagem e por modelo 3D. Sai o
+  prompt final antigo (`build_final_answer_prompt`, 158 linhas) e o JSON das correspondências de imagem que
+  repetia os cartões. Os prompts e os contextos de produção saem iguais aos de `main` em 176 casos comparados.
+  `_format_docs_for_prompt` (os cartões em JSON) continua a existir: é usado noutros pedidos ao modelo.
 
 As contagens e as listas abaixo são as de 2026-12-05, antes destas saídas.
 

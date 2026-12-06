@@ -276,10 +276,10 @@ class TestEndToEnd(_Base):
         {"overlayId": "ov-1690", "panoramaKey": "pan_b", "inventoryIds": ["MNAz 1690 Az"], "location": "Sala B", "title": "Fuga"},
     ]}
 
-    def _search_service(self, llm, *, total: int = 20, stream: bool = False) -> ChatService:
+    def _search_service(self, llm, *, total: int = 20) -> ChatService:
         settings = self._settings(
-            CHAT_COMPACT_ANSWER_CONTEXT=True, CHAT_ROUTER_MODE="deterministic",
-            CHAT_STREAM_FINAL_ANSWER=stream, CHAT_RETRIEVAL_RESULTS_PAGE_SIZE=8,
+            CHAT_ROUTER_MODE="deterministic",
+            CHAT_RETRIEVAL_RESULTS_PAGE_SIZE=8,
         )
         service = self._service(settings, llm=llm)
         service.preprocess_llm_service = _NoPreselection()
@@ -338,7 +338,7 @@ class TestEndToEnd(_Base):
         # o texto diz os dois cartões que escolhe (têm o mesmo título): a garantia de todos os cartões não lhe junta nada
         wrote = "São duas: a Fuga para o Egipto (MNAz 1690 Az) e a Fuga para o Egipto (MNAz 865 Az)."
         llm = _FinalLLM(f"{wrote}\n\n[[cartões: doc_5, doc_6]]")
-        service = self._search_service(llm, stream=True)
+        service = self._search_service(llm)
         response = self._ask(service, "encontra a fuga para o egito", status_cb=status_cb)
         streamed = "".join(e["delta"] for e in events if e["type"] == "token")
         self.assertEqual(streamed.strip(), wrote)

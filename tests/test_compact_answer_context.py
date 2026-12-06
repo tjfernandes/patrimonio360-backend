@@ -1,5 +1,4 @@
-"""Quick win PR-01 (CHAT_COMPACT_ANSWER_CONTEXT): cartões compactos e prompt
-final v2. Desligado, o contexto e o prompt são os históricos.
+"""Os cartões compactos e o prompt final (quick win PR-01).
 
     python -m unittest tests.test_compact_answer_context
 """
@@ -19,10 +18,9 @@ from app.services.chat_service import ChatService  # noqa: E402
 from app.services.chat_session_store import ChatSessionState  # noqa: E402
 
 
-def _service(compact: bool) -> ChatService:
+def _service() -> ChatService:
     service = object.__new__(ChatService)
-    service.settings = Settings(_env_file=None, CHAT_COMPACT_ANSWER_CONTEXT=compact,
-                                QUERY_LOG_ENABLED=False, BACKEND_LOG_ENABLED=False)
+    service.settings = Settings(_env_file=None, QUERY_LOG_ENABLED=False, BACKEND_LOG_ENABLED=False)
     return service
 
 
@@ -41,7 +39,7 @@ def _results() -> list[ArtifactResult]:
 
 class TestCompactCards(unittest.TestCase):
     def test_compact_context_shape(self) -> None:
-        service = _service(True)
+        service = _service()
         context = service._build_visible_results_retrieval_context(
             artifact_results=_results(), image_matches=[], page=1, page_size=8, total=2,
             prefer_artifact_results=True, include_image_matches_section=False,
@@ -60,17 +58,8 @@ class TestCompactCards(unittest.TestCase):
         self.assertLessEqual(len(description_line), len("    Descrição: ") + 282)
         self.assertTrue(description_line.endswith("…"))
 
-    def test_flag_off_keeps_json_context(self) -> None:
-        service = _service(False)
-        context = service._build_visible_results_retrieval_context(
-            artifact_results=_results(), image_matches=[], page=1, page_size=8, total=2,
-            prefer_artifact_results=True, include_image_matches_section=False,
-        )
-        self.assertIn('[doc_1] {"inventory_number": "MNT 1234", "title": "Vestido de noiva"', context)
-        self.assertNotIn("Título:", context)
-
     def test_sanitizer_alignment_with_compact_cards(self) -> None:
-        service = _service(True)
+        service = _service()
         docs = service._artifact_results_as_prompt_docs(_results())
         reply = service._sanitize_assistant_reply("Veja doc_2 e [doc_1].", docs=docs, language="pt")
         self.assertNotIn("doc_", reply)
@@ -113,19 +102,15 @@ class TestFinalPromptV2(unittest.TestCase):
         self.assertIn("ANSWER TYPE: selected object", selected)
         self.assertIn("You are Amália", selected)
 
-    def test_service_selects_v2_only_with_flag(self) -> None:
+    def test_the_service_writes_the_final_prompt(self) -> None:
         payload = ChatMessageRequest(museum_slug="mnt", museum_id="mnt", museum_name="MNT",
                                      language="pt", message="vestidos")
         state = ChatSessionState(conversation_id="c", museum_slug="mnt", language="pt")
         decision = {"mode": "rag", "intent": "search", "rewritten_query": "vestidos"}
-        on = _service(True)._build_final_prompt(
-            payload=payload, state=state, router_decision=decision, retrieval_context="[doc_1] Título: V",
-            effective_filters={}, effective_sort={}, use_history_for_answer=False, museum_name="MNT")
-        off = _service(False)._build_final_prompt(
+        on = _service()._build_final_prompt(
             payload=payload, state=state, router_decision=decision, retrieval_context="[doc_1] Título: V",
             effective_filters={}, effective_sort={}, use_history_for_answer=False, museum_name="MNT")
         self.assertIn("És a Amália", on)
-        self.assertIn("Es um assistente virtual para uma visita 360 ao museu.", off)
 
 
 class TestMediaPromptAndRetries(unittest.TestCase):
@@ -146,29 +131,23 @@ class TestMediaPromptAndRetries(unittest.TestCase):
             user_message="x", rewritten_query="x", retrieval_context="", language="pt")
         self.assertNotIn("pesquisa visual", text)
 
-    def test_media_prompt_helper_respects_flag(self) -> None:
-        kwargs = dict(modality="image", museum_slug="mnt", museum_name="MNT", filters_state={}, sort_state={},
+    def test_media_prompt_helper(self) -> None:
+        kwargs = dict(modality="image", museum_name="MNT", filters_state={},
                       user_message="Que peça é esta?", retrieval_context="[doc_1] x", language="pt")
-        self.assertIn("pesquisa por imagem", _service(True)._media_final_prompt(**kwargs))
-        legacy = _service(False)._media_final_prompt(**kwargs)
-        self.assertIn("input_modality: image", legacy)
+        self.assertIn("pesquisa por imagem", _service()._media_final_prompt(**kwargs))
 
     def test_compact_context_drops_duplicate_image_json(self) -> None:
         from app.schemas.chat import ImageMatchResult
         matches = [ImageMatchResult(original_image_name="a.jpg", artifact_id="art-1", score=0.9, title="Visite", inventory="7619",
                                     artifact={"title": "Visite", "inventory_number": "7619", "category": "Traje"})]
-        compact = _service(True)._build_visible_results_retrieval_context(
+        compact = _service()._build_visible_results_retrieval_context(
             artifact_results=[], image_matches=matches, page=1, page_size=8, total=1,
             match_section_label="visible_image_retrieval_matches")
         self.assertNotIn("visible_image_retrieval_matches:", compact)
         self.assertIn("[doc_1] Título: Visite", compact)
-        legacy = _service(False)._build_visible_results_retrieval_context(
-            artifact_results=[], image_matches=matches, page=1, page_size=8, total=1,
-            match_section_label="visible_image_retrieval_matches")
-        self.assertIn("visible_image_retrieval_matches:", legacy)
 
     def test_output_length_error_is_not_context_overflow(self) -> None:
-        service = _service(True)
+        service = _service()
         length_msg = ("LLM request failed: Could not parse response content as the length limit was reached - "
                       "CompletionUsage(completion_tokens=450, prompt_tokens=3758, total_tokens=4208)")
         self.assertFalse(service._is_llm_token_limit_error(Exception(length_msg)))

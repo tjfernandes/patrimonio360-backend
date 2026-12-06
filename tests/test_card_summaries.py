@@ -35,7 +35,7 @@ class TestContract(_Base):
 
 class TestDraftWithSummaries(_Base):
     def _service_with(self, thinker, **settings):
-        service = self._service(self._settings(CHAT_COMPACT_ANSWER_CONTEXT=True, **settings))
+        service = self._service(self._settings(**settings))
         service.preprocess_llm_service = thinker
         return service
 

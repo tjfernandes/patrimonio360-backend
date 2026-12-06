@@ -16,7 +16,6 @@ from uuid import uuid4
 from app.core.config import Settings, get_settings
 from app.core.logging import log_event, log_json_event
 from app.prompts import (
-    build_final_answer_prompt,
     build_router_user_prompt,
     get_router_system_prompt,
 )
@@ -1731,28 +1730,19 @@ class ChatService:
             "The frontend displays exactly visible_results_count result cards from current_visible_results for this answer.",
         ]
 
-        if self.settings.CHAT_COMPACT_ANSWER_CONTEXT:
-            # Quick win PR-01: cartões compactos legíveis em vez de JSON cru
-            # com todos os campos (menos tokens, menos campos internos a
-            # "não mencionar"). Mesma ordem e mesmos rótulos [doc_N], pelo que
-            # a sanitização por índice continua alinhada.
-            docs_context = self._format_docs_compact(docs=docs_for_prompt)
-        else:
-            docs_context = self._format_docs_for_prompt(
-                docs=docs_for_prompt,
-                top_k=max(len(docs_for_prompt), 1),
-            )
+        # Cartões compactos legíveis em vez de JSON cru com todos os campos
+        # (menos tokens, menos campos internos a «não mencionar»). Mesma ordem
+        # e mesmos rótulos [doc_N], pelo que a sanitização por índice continua
+        # alinhada.
+        docs_context = self._format_docs_compact(docs=docs_for_prompt)
         if docs_context:
             sections.append("current_visible_results:")
             sections.append(docs_context)
 
-        if (
-            image_matches
-            and include_image_matches_section
-            # Com cartões compactos, o dump JSON das correspondências repetia a
-            # mesma informação (prompt de imagem de ~9,8 mil caracteres).
-            and not (self.settings.CHAT_COMPACT_ANSWER_CONTEXT and docs_context)
-        ):
+        # Com cartões, o dump JSON das correspondências repetia a mesma
+        # informação (prompt de imagem de ~9,8 mil caracteres): só entra
+        # quando não há cartões.
+        if image_matches and include_image_matches_section and not docs_context:
             image_match_payload = [
                 match.model_dump(
                     exclude_none=True,
@@ -1760,9 +1750,8 @@ class ChatService:
                 )
                 for match in image_matches
             ]
-            if not docs_context:
-                sections.append("current_visible_results:")
-                sections.append(json.dumps(image_match_payload, ensure_ascii=True))
+            sections.append("current_visible_results:")
+            sections.append(json.dumps(image_match_payload, ensure_ascii=True))
             sections.append(f"{match_section_label}:")
             sections.append(json.dumps(image_match_payload, ensure_ascii=True))
 
@@ -1801,11 +1790,7 @@ class ChatService:
         *,
         query_id: str,
     ) -> Callable[[], Callable[[str], Awaitable[None]]] | None:
-        if (
-            self.settings.CHAT_STREAM_FINAL_ANSWER
-            and status_cb is not None
-            and requested_format.type == "text"
-        ):
+        if status_cb is not None and requested_format.type == "text":
             return self._make_token_emitter(status_cb, query_id=query_id)
         return None
 
@@ -1813,50 +1798,28 @@ class ChatService:
         self,
         *,
         modality: str,
-        museum_slug: str,
         museum_name: str | None,
         filters_state: dict[str, Any],
-        sort_state: dict[str, Any],
         user_message: str,
         retrieval_context: str,
         language: str | None,
     ) -> str:
-        """Prompt final das rotas de imagem e de modelo 3D.
-
-        Com CHAT_COMPACT_ANSWER_CONTEXT usa o prompt v2 (curto, PT acentuado,
-        com a nota de que semelhança não prova identidade); desligado, é
-        exatamente a chamada histórica.
-        """
-        if self.settings.CHAT_COMPACT_ANSWER_CONTEXT:
-            return build_final_answer_prompt_v2(
-                museum_name=museum_name,
-                intent=f"{modality}_search",
-                mode="rag",
-                rolling_summary="",
-                filters_state=filters_state,
-                user_message=user_message,
-                rewritten_query=user_message,
-                retrieval_context=retrieval_context,
-                use_history_for_answer=False,
-                language=language,
-                input_modality=modality,
-                # a pesquisa por imagem ou modelo 3D destaca até três das peças parecidas, como sempre fez
-                all_cards=False,
-            )
-        return build_final_answer_prompt(
-            museum_slug=museum_slug,
+        """Prompt final das rotas de imagem e de modelo 3D: o prompt curto, em
+        PT acentuado, com a nota de que semelhança não prova identidade."""
+        return build_final_answer_prompt_v2(
             museum_name=museum_name,
-            input_modality=modality,
-            mode="rag",
             intent=f"{modality}_search",
+            mode="rag",
             rolling_summary="",
             filters_state=filters_state,
-            sort_state=sort_state,
             user_message=user_message,
             rewritten_query=user_message,
             retrieval_context=retrieval_context,
             use_history_for_answer=False,
             language=language,
+            input_modality=modality,
+            # a pesquisa por imagem ou modelo 3D destaca até três das peças parecidas, como sempre fez
+            all_cards=False,
         )
 
     def _make_token_emitter(
@@ -4274,8 +4237,6 @@ class ChatService:
         texto que já estava."""
         if not cards:
             return response.reply
-        if not bool(getattr(self.settings, "CHAT_COMPACT_ANSWER_CONTEXT", False)):
-            return response.reply
         language = normalize_language(payload.language or (state.language if state is not None else None))
         scope = response.search_scope
         try:
@@ -6481,16 +6442,12 @@ class ChatService:
         )
         await self._emit_status(status_cb, "status.generating_final_answer", language=language)
 
-        # Quick win LLM-03: com CHAT_STREAM_FINAL_ANSWER e um canal SSE ativo,
-        # os tokens da resposta final seguem para o cliente à medida que
-        # chegam; o evento `result` (texto sanitizado) continua a ser o payload
-        # autoritativo. Pedidos não-stream e formatos JSON ficam como estavam.
+        # Com um canal SSE ativo, os tokens da resposta final seguem para o
+        # cliente à medida que chegam; o evento `result` (texto sanitizado)
+        # continua a ser o payload autoritativo. Pedidos sem stream e formatos
+        # JSON não enviam tokens.
         stream_cb_factory = None
-        if (
-            self.settings.CHAT_STREAM_FINAL_ANSWER
-            and status_cb is not None
-            and requested_format.type == "text"
-        ):
+        if status_cb is not None and requested_format.type == "text":
             stream_cb_factory = self._make_token_emitter(status_cb, query_id=query_id)
             if select_cards:
                 stream_cb_factory = self._card_selection_stream_factory(stream_cb_factory)
@@ -7251,10 +7208,8 @@ class ChatService:
             )
             return self._media_final_prompt(
                 modality="image",
-                museum_slug=search_museum_slug,
                 museum_name=search_museum_name,
                 filters_state=effective_filters,
-                sort_state=effective_sort,
                 user_message=user_message,
                 retrieval_context=limited_retrieval_context,
                 language=language,
@@ -7274,10 +7229,8 @@ class ChatService:
 
         final_message = self._media_final_prompt(
             modality="image",
-            museum_slug=search_museum_slug,
             museum_name=search_museum_name,
             filters_state=effective_filters,
-            sort_state=effective_sort,
             user_message=user_message,
             retrieval_context=retrieval_context,
             language=language,
@@ -7722,10 +7675,8 @@ class ChatService:
             )
             return self._media_final_prompt(
                 modality="model",
-                museum_slug=search_museum_slug,
                 museum_name=search_museum_name,
                 filters_state=effective_filters,
-                sort_state=effective_sort,
                 user_message=user_message,
                 retrieval_context=limited_retrieval_context,
                 language=language,
@@ -7745,10 +7696,8 @@ class ChatService:
 
         final_message = self._media_final_prompt(
             modality="model",
-            museum_slug=search_museum_slug,
             museum_name=search_museum_name,
             filters_state=effective_filters,
-            sort_state=effective_sort,
             user_message=user_message,
             retrieval_context=retrieval_context,
             language=language,
@@ -13601,51 +13550,23 @@ class ChatService:
     ) -> str:
         mode = str(router_decision.get("mode", "llm_only"))
         rewritten_query = str(router_decision.get("rewritten_query", payload.message))
-        if self.settings.CHAT_COMPACT_ANSWER_CONTEXT:
-            # Quick win PR-01: prompt final curto em PT acentuado, com os
-            # cartões compactos como única fonte de factos.
-            return build_final_answer_prompt_v2(
-                museum_name=museum_name if museum_name is not None else payload.museum_name,
-                intent=str(router_decision.get("intent", "fallback")),
-                mode=mode,
-                rolling_summary=state.rolling_summary if use_history_for_answer else "",
-                filters_state=effective_filters,
-                user_message=payload.message,
-                rewritten_query=rewritten_query,
-                retrieval_context=retrieval_context,
-                use_history_for_answer=use_history_for_answer,
-                language=state.language,
-                select_cards=select_cards,
-                national_treasures=True,
-                # só quando os cartões desta resposta levam o aspeto
-                visual_answer_rule="    Aspeto na fotografia: " in (retrieval_context or ""),
-            )
-        if select_cards:
-            return "\n".join(
-                [
-                    self._build_final_prompt(
-                        payload=payload, state=state, router_decision=router_decision,
-                        retrieval_context=retrieval_context, effective_filters=effective_filters,
-                        effective_sort=effective_sort, use_history_for_answer=use_history_for_answer,
-                        museum_slug=museum_slug, museum_name=museum_name,
-                    ),
-                    card_selection_instruction(state.language),
-                ]
-            )
-        return build_final_answer_prompt(
-            museum_slug=museum_slug or payload.museum_slug,
+        # Quick win PR-01: prompt final curto em PT acentuado, com os
+        # cartões compactos como única fonte de factos.
+        return build_final_answer_prompt_v2(
             museum_name=museum_name if museum_name is not None else payload.museum_name,
-            input_modality="text",
-            mode=mode,
             intent=str(router_decision.get("intent", "fallback")),
+            mode=mode,
             rolling_summary=state.rolling_summary if use_history_for_answer else "",
             filters_state=effective_filters,
-            sort_state=effective_sort,
             user_message=payload.message,
             rewritten_query=rewritten_query,
             retrieval_context=retrieval_context,
             use_history_for_answer=use_history_for_answer,
             language=state.language,
+            select_cards=select_cards,
+            national_treasures=True,
+            # só quando os cartões desta resposta levam o aspeto
+            visual_answer_rule="    Aspeto na fotografia: " in (retrieval_context or ""),
         )
 
     def _resolve_museum_id_values(

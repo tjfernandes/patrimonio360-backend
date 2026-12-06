@@ -351,8 +351,8 @@ class LLMService:
         Cada delta de texto é entregue a `on_delta` assim que chega; no fim
         devolve o mesmo LLMResponse que `generate` (texto completo, JSON
         parseado se pedido, finish_reason/usage quando o servidor os envia).
-        Só é usado quando CHAT_STREAM_FINAL_ANSWER está ligado; a chamada
-        não-stream continua intacta.
+        É o que a resposta final usa quando o pedido veio por SSE; a
+        chamada não-stream continua intacta.
         """
         message, system_prompt = split_prompt(message, system_prompt)
         payload, provider, model, user_content = self._build_payload(

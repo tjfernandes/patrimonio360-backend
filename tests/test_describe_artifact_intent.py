@@ -66,7 +66,7 @@ class TestDescribeArtifactIntent(_Base):
 
     def _describe_service(self, llm=None, gateway=None, **flags):
         settings = self._settings(**{
-            "CHAT_COMPACT_ANSWER_CONTEXT": True, **flags,
+            **flags,
         })
         service = self._service(settings, llm=llm or _DescribeLLM())
         service.opensearch_gateway = gateway or _IdGateway()

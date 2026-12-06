@@ -87,7 +87,7 @@ class TestTourTalkLeavesTheItems(_Base):
                          "O museu tem 7 peças de Joaquim Machado de Castro, 3 delas nesta visita. São estas:")
 
     def test_prompt_cards_without_the_tour_line(self) -> None:
-        service = self._service(self._settings(CHAT_COMPACT_ANSWER_CONTEXT=True))
+        service = self._service(self._settings())
         targets = [TourNavigationTarget(overlay_id="ov", panorama_key="p", inventory_id="60 Esc")]
         common = dict(artifact_results=CARDS, image_matches=[], page=1, page_size=8, total=3, prefer_artifact_results=True,
                       include_image_matches_section=False, navigation_targets=targets)
