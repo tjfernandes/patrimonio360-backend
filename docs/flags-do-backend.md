@@ -130,6 +130,12 @@ desse caminho. A classificação foi feita flag a flag, mas sem correr o backend
   foi ligada, o texto sai por template) e `CHAT_INCLUDE_ORIGIN_HISTORY_IN_LLM_CONTEXT` (o historial da peça no
   contexto da resposta; era a única ligada por omissão e desligada em produção, e fica fixo que o historial não
   entra no contexto; a ficha da peça continua a mostrá-lo).
+- **A reescrita da abertura** (2026-12-06): `CHAT_CARD_SUMMARIES_REWRITE_OPENING`, desligada em produção, em que a
+  AMÁLIA reescrevia a abertura do rascunho; mediu pior (docs/frases-nos-cartoes.md). Com ela sai todo o código da
+  reescrita: `DraftRewriteMerger`, `merge_rewrite`, `build_rewrite_prompt` e o streaming linha a linha
+  (`_rewrite_stream`). Numa resposta com rascunho o texto é a abertura do pré-processamento e o modelo final não é
+  chamado; o registo `chat.draft.rewritten` deixou de existir (o `chat.draft` já diz quantas frases foram para os
+  cartões). O `scripts/medir_frases_dos_cartoes.py` ficou só com a variante `cartoes`.
 
 As contagens e as listas abaixo são as de 2026-12-05, antes destas saídas.
 

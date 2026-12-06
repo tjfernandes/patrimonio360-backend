@@ -98,12 +98,9 @@ class Settings(BaseSettings):
     # levam a sua frase quando a primeira página levou. O frontend mostra a
     # lista de uma coluna quando algum cartão traz o campo
     # (docs/frases-nos-cartoes.md, 2026-11-24). Quando o rascunho falha, a
-    # resposta escreve-se com o prompt final, com a lista no texto.
+    # resposta escreve-se com o prompt final, com a lista no texto. Com
+    # rascunho, o modelo final não é chamado.
     CHAT_DRAFT_TIMEOUT_SECONDS: float = 6.0
-    # A AMÁLIA reescreve a abertura do rascunho (um pedido ao modelo final).
-    # Desligada, a abertura é a do pré-processamento e o modelo final não é
-    # chamado nessas respostas.
-    CHAT_CARD_SUMMARIES_REWRITE_OPENING: bool = False
     # Analítica do acervo por regras («qual é a peça mais antiga?», «quantas peças há nesta visita?», «de que
     # século é a maioria?», «que autor tem mais obras?»): quantos cartões leva a resposta. O texto sai por
     # template.

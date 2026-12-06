@@ -452,27 +452,6 @@ def build_draft_opening_prompt(*, user_message: str, cards: str, language: str |
     return _answer_opening_prompt(user_message=user_message, cards=cards, language=language)
 
 
-def build_rewrite_prompt(*, museum_name: str | None, draft: str, language: str | None = None) -> str:
-    """O prompt final da AMÁLIA quando o rascunho já vem escrito: só o reescreve."""
-    name = (museum_name or "").strip()
-    if _normalize_language(language) == "en":
-        return (
-            f"You are Amália, the guide of a virtual tour of {name or 'the museum'}.\n"
-            "Rewrite the text below in English, with short sentences and a friendly tone.\n"
-            "Keep exactly the same lines, in the same order. Do not change the numbers or what is between ** **. "
-            "Do not add or remove information. Do not write anything before or after the text.\n\n"
-            f"TEXT:\n{draft}"
-        )
-    return (
-        f"És a Amália, guia de uma visita virtual ao {name or 'museu'}.\n"
-        "Reescreve o texto abaixo em português europeu, com frases curtas e tom cordial. Escreve como se fala em "
-        "Portugal, sem gerúndio (formas acabadas em -ando, -endo, -indo): usa «a» com o infinitivo.\n"
-        "Mantém exatamente as mesmas linhas, pela mesma ordem. Não mudes os números nem o que está entre ** **. "
-        "Não acrescentes nem tires informação. Não escrevas nada antes nem depois do texto.\n\n"
-        f"TEXTO:\n{draft}"
-    )
-
-
 _VISUAL_UP_TO_THREE_PT = "destaca até três pelo título; de cada uma diz"
 _VISUAL_ALL_CARDS_PT = "fala de todas, uma a uma e pela ordem em que vêm, uma linha por peça com o título e uma só frase curta; de cada uma diz"
 _VISUAL_UP_TO_THREE_EN = "highlight up to three by title; for each one say"
