@@ -153,10 +153,6 @@ class Settings(BaseSettings):
     # to the snapshots used by the index rebuild (see indexer .env.example).
     QWEN_TEXT_EMBEDDING_MODEL_REVISION: str = ""
     QWEN_MULTIMODAL_EMBEDDING_MODEL_REVISION: str = ""
-    USE_OPENROUTER_BGE_M3: bool = False
-    OPENROUTER_API_KEY: str | None = None
-    OPENROUTER_BASE_URL: str = "https://openrouter.ai/api/v1"
-    OPENROUTER_BGE_MODEL: str = "baai/bge-m3"
     # Backward compatibility with previous backend env naming.
     TEXT_EMBEDDING_MODEL: str | None = None
     MULTIMODAL_EMBEDDING_MODEL: str | None = None
@@ -697,17 +693,6 @@ class Settings(BaseSettings):
     def vl_reranker_model_revision_resolved(self) -> str | None:
         raw = (self.VL_RERANKER_MODEL_REVISION or "").strip()
         return raw or None
-
-    @property
-    def openrouter_base_url_resolved(self) -> str:
-        return self.OPENROUTER_BASE_URL.strip().rstrip("/")
-
-    @property
-    def openrouter_bge_model_resolved(self) -> str:
-        raw = self.OPENROUTER_BGE_MODEL.strip()
-        if raw:
-            return raw
-        return "baai/bge-m3"
 
     @property
     def image_asset_root_resolved(self) -> Path | None:
