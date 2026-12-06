@@ -1,5 +1,5 @@
-"""O pré-processamento escreve o rascunho e a AMÁLIA só o reescreve.
-docs/rascunho-e-reescrita.md.
+"""O pré-processamento escreve o rascunho da resposta (docs/rascunho-e-reescrita.md,
+docs/frases-nos-cartoes.md).
 
     python -m unittest tests.test_draft_rewrite
 """
@@ -9,118 +9,13 @@ import asyncio
 import json
 import re
 
-from app.prompts.chat_prompts import build_draft_opening_prompt, build_draft_sentence_prompt, build_rewrite_prompt
+from app.prompts.chat_prompts import build_draft_opening_prompt, build_draft_sentence_prompt
 from app.schemas.chat import ResponseFormatObject
-from app.services.draft_rewrite import AnswerDraft, DraftRewriteMerger, merge_rewrite
+from app.services.draft_rewrite import AnswerDraft
 from app.services.llm_service import LLMResponse
 from tests.test_answer_list_plan import CARDS
 from tests.test_author_before_answer import _Flow, _Pre
 from tests.test_tour_location import _Base
-
-DRAFT = AnswerDraft(
-    opening="Estas são as esculturas encontradas.",
-    names=["Fé", "Caridade", "584 Esc"],
-    lines=["1. **Fé** – Modelo em barro.", "2. **Caridade** – Grupo com duas crianças.", "3. **584 Esc** – Santa Ana a ensinar a Virgem."],
-)
-REWRITTEN = ("Aqui tem as esculturas que encontrei.\n\n"
-             "1. **Fé** – Um modelo em barro.  \n2. **Caridade** – Um grupo com duas crianças.\n3. **584 Esc** – Santa Ana ensina a Virgem a ler.\n\n"
-             "Espero que goste da visita!")
-FINAL = ("Aqui tem as esculturas que encontrei.\n\n"
-         "1. **Fé** – Um modelo em barro.\n2. **Caridade** – Um grupo com duas crianças.\n3. **584 Esc** – Santa Ana ensina a Virgem a ler.")
-
-
-class TestMerger(_Base):
-    def test_her_lines_stay_and_what_she_adds_does_not(self) -> None:
-        self.assertEqual(merge_rewrite(DRAFT, REWRITTEN), (FINAL, 3))
-
-    def test_a_line_that_is_not_the_drafts_gives_way_to_the_draft(self) -> None:
-        for name, wrote, expected, kept in [
-            ("nada", "", DRAFT.text, 0),
-            ("outro nome", "Olá.\n1. **Fé** – a.\n2. **Esperança** – b.\n3. **584 Esc** – c.",
-             "Olá.\n\n1. **Fé** – a.\n2. **Caridade** – Grupo com duas crianças.\n3. **584 Esc** – c.", 2),
-            ("sem negrito", "Olá.\n1. Fé – a.\n2. **Caridade** – b.\n3. **584 Esc** – c.",
-             "Olá.\n\n1. **Fé** – Modelo em barro.\n2. **Caridade** – b.\n3. **584 Esc** – c.", 2),
-            ("sem frase", "Olá.\n1. **Fé**\n2. **Caridade** – b.\n3. **584 Esc** –",
-             "Olá.\n\n1. **Fé** – Modelo em barro.\n2. **Caridade** – b.\n3. **584 Esc** – Santa Ana a ensinar a Virgem.", 1),
-            ("salta uma linha", "Olá.\n1. **Fé** – a.\n3. **584 Esc** – c.",
-             "Olá.\n\n1. **Fé** – a.\n2. **Caridade** – Grupo com duas crianças.\n3. **584 Esc** – c.", 2),
-            ("fora de ordem", "1. **Fé** – a.\n3. **584 Esc** – c.\n2. **Caridade** – b.",
-             f"{DRAFT.opening}\n\n1. **Fé** – a.\n2. **Caridade** – Grupo com duas crianças.\n3. **584 Esc** – c.", 2),
-            ("linhas a mais", "Olá.\n1. **Fé** – a.\n2. **Caridade** – b.\n3. **584 Esc** – c.\n4. **Outra** – d.\nE mais isto.",
-             "Olá.\n\n1. **Fé** – a.\n2. **Caridade** – b.\n3. **584 Esc** – c.", 3),
-            ("prosa", "Encontrei três esculturas muito bonitas, todas em barro.",
-             "Encontrei três esculturas muito bonitas, todas em barro.\n\n" + "\n".join(DRAFT.lines), 0),
-        ]:
-            with self.subTest(case=name):
-                self.assertEqual(merge_rewrite(DRAFT, wrote), (expected, kept))
-
-    def test_an_opening_that_already_talks_about_the_pieces_gives_way_to_the_drafts(self) -> None:
-        # caso real: a AMÁLIA abriu com um parágrafo sobre as três primeiras peças e depois a lista
-        wrote = "Bem-vindos. Contemplamos aqui **Fé**, modelo em barro, e **Caridade**, grupo com crianças.\n\n1. **Fé** – a.\n2. **Caridade** – b.\n3. **584 Esc** – c."
-        self.assertEqual(merge_rewrite(DRAFT, wrote)[0], f"{DRAFT.opening}\n\n1. **Fé** – a.\n2. **Caridade** – b.\n3. **584 Esc** – c.")
-        long_opening = "Bem-vindos! " + "Esta é uma coleção notável de escultura em barro. " * 8
-        self.assertTrue(merge_rewrite(DRAFT, long_opening + "\n1. **Fé** – a.")[0].startswith(DRAFT.opening))
-
-    def test_a_fixed_opening_is_never_replaced(self) -> None:
-        fixed = AnswerDraft(opening="O museu tem 3 peças de X. São estas:", names=DRAFT.names, lines=DRAFT.lines, fixed_opening=True)
-        text, kept = merge_rewrite(fixed, REWRITTEN)
-        self.assertTrue(text.startswith("O museu tem 3 peças de X. São estas:\n\n1. **Fé** – Um modelo em barro."))
-        self.assertEqual(kept, 3)
-
-    def test_the_text_only_grows(self) -> None:
-        merger = DraftRewriteMerger(DRAFT)
-        seen = [merger.text()]
-        for line in REWRITTEN.split("\n"):
-            merger.feed(line)
-            seen.append(merger.text())
-        merger.finish()
-        final = merger.text()
-        self.assertEqual(final, FINAL)
-        for earlier, later in zip(seen, seen[1:] + [final]):
-            self.assertTrue(later.startswith(earlier), (earlier, later))
-
-
-class TestRewriteStream(_Base):
-    TEXTS = [REWRITTEN, "", "1. **Fé** – a.\n3. **584 Esc** – c.", "Só prosa, sem lista nenhuma.", "Olá.\n1. Fé – a.\n2. **Caridade** – b.\n3. **584 Esc** – c."]
-
-    def _run(self, text: str, size: int, draft: AnswerDraft = DRAFT) -> tuple[list[str], str]:
-        service = self._service(self._settings())
-        sent: list[str] = []
-
-        def factory():
-            async def emit(delta: str) -> None:
-                sent.append(delta)
-            return emit
-
-        async def run() -> str:
-            wrapped, finish = service._rewrite_stream(factory, draft, lambda line: line)
-            emit = wrapped()
-            for start in range(0, len(text), size):
-                await emit(text[start:start + size])
-            final, _kept = merge_rewrite(draft, text)
-            partial = "".join(sent)
-            assert final.startswith(partial), (partial, final)
-            await finish(final)
-            return final
-
-        final = asyncio.run(run())
-        return sent, final
-
-    def test_what_is_sent_is_the_final_text(self) -> None:
-        fixed = AnswerDraft(opening="O museu tem 3 peças de X. São estas:", names=DRAFT.names, lines=DRAFT.lines, fixed_opening=True)
-        for draft in (DRAFT, fixed):
-            for text in self.TEXTS:
-                for size in (1, 3, 8, 40, 10_000):
-                    with self.subTest(text=text[:20], size=size, fixed=draft.fixed_opening):
-                        sent, final = self._run(text, size, draft)
-                        self.assertEqual("".join(sent), final)
-
-    def test_lines_arrive_one_by_one(self) -> None:
-        sent, _final = self._run(REWRITTEN, 5)
-        self.assertEqual(sent[:4], ["Aqui tem as esculturas que encontrei.\n\n", "1. **Fé** – Um modelo em barro.\n",
-                                    "2. **Caridade** – Um grupo com duas crianças.\n", "3. **584 Esc** – Santa Ana ensina a Virgem a ler."])
-        self.assertNotIn("Espero", "".join(sent))
-
 
 class _Thinker:
     """O modelo de pré-processamento: uma frase por ficha e a abertura; guarda os pedidos."""
@@ -151,27 +46,12 @@ class TestDraft(_Base):
         draft = self._draft(thinker, fixed_opening="O museu tem 3 peças de X. São estas:")
         self.assertEqual((draft.opening, draft.fixed_opening, len(thinker.prompts)), ("O museu tem 3 peças de X. São estas:", True, 3))
 
-    def test_a_draft_with_repeated_titles_is_merged_by_position(self) -> None:
-        draft = AnswerDraft(opening="Encontrei estas pinturas:", names=["São Jerónimo", "São Jerónimo", "Fé"],
-                            lines=["1. **São Jerónimo** (1 Pint) – frase.", "2. **São Jerónimo** (2 Pint) – frase.", "3. **Fé** – frase."])
-        text, kept = merge_rewrite(draft, "Olá.\n1. **São Jerónimo** (1 Pint) – a.\n2. **São Jerónimo** (2 Pint): b.\n3. **Fé** – c.")
-        self.assertEqual((text.split("\n")[2:], kept), (["1. **São Jerónimo** (1 Pint) – a.", "2. **São Jerónimo** (2 Pint): b.", "3. **Fé** – c."], 3))
-
-    def test_prompts(self) -> None:
-        # os prompts do rascunho (a frase de cada cartão e a abertura) estão em tests/test_card_summaries.py
-        rewrite = build_rewrite_prompt(museum_name="Museu Nacional de Arte Antiga", draft=DRAFT.text)
-        self.assertTrue(rewrite.endswith(f"TEXTO:\n{DRAFT.text}"))
-        self.assertIn("Mantém exatamente as mesmas linhas", rewrite)
-        self.assertIn("Rewrite the text below in English", build_rewrite_prompt(museum_name="MNAA", draft="x", language="en"))
-
     def test_the_instructions_carry_no_example_object(self) -> None:
         # com «a segurar um livro» de exemplo, 31 de 260 linhas inventavam um livro que a ficha não tinha
         for prompt in (build_draft_sentence_prompt(user_message="retratos", card="FICHA-DE-TESTE"),
-                       build_draft_opening_prompt(user_message="retratos", cards="FICHA-DE-TESTE"),
-                       build_rewrite_prompt(museum_name="Museu Nacional de Arte Antiga", draft="RASCUNHO-DE-TESTE")):
+                       build_draft_opening_prompt(user_message="retratos", cards="FICHA-DE-TESTE")):
             self.assertNotIn("livro", prompt)
         self.assertIn("nunca com o gerúndio", build_draft_sentence_prompt(user_message="retratos", card="x"))
-        self.assertIn("sem gerúndio", build_rewrite_prompt(museum_name="MNAA", draft="x"))
 
 
 class _FlowThinker(_Pre):

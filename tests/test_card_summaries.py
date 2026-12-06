@@ -6,17 +6,13 @@ docs/frases-nos-cartoes.md.
 from __future__ import annotations
 
 import asyncio
-import json
-import re
 
 from pydantic import ValidationError
 
 from app.api.routes.logs import FrontendEventPayload
-from app.core.config import Settings
 from app.prompts.chat_prompts import build_draft_opening_prompt, build_draft_sentence_prompt
 from app.schemas.chat import ArtifactResult, ChatResultsPageRequest, ResponseFormatObject
-from app.services.draft_rewrite import AnswerDraft, DraftRewriteMerger, merge_rewrite
-from app.services.llm_service import LLMResponse, LLMServiceError
+from app.services.draft_rewrite import AnswerDraft
 from tests.test_answer_list_plan import CARDS, _card
 from tests.test_author_before_answer import _Flow
 from tests.test_draft_rewrite import _FlowThinker, _Thinker
@@ -27,8 +23,7 @@ MODEL_OPENING = "Encontrei estas obras do pintor."
 
 
 class TestContract(_Base):
-    def test_the_card_field_and_the_opening_rewrite_off_by_default(self) -> None:
-        self.assertFalse(Settings(_env_file=None).CHAT_CARD_SUMMARIES_REWRITE_OPENING)
+    def test_the_card_field(self) -> None:
         self.assertIsNone(ArtifactResult(artifact_id="a").card_summary)
         self.assertIn("card_summary", ArtifactResult(artifact_id="a").model_dump())
 
@@ -52,7 +47,7 @@ class TestDraftWithSummaries(_Base):
         thinker = _Thinker()
         draft = self._draft(thinker)
         self.assertEqual(draft.summaries, ["frase da peça Fé.", "frase da peça Caridade.", "frase da peça 584 Esc."])
-        self.assertEqual((draft.lines, draft.text), ([], "Encontrei estas esculturas."))
+        self.assertEqual(draft.opening, "Encontrei estas esculturas.")
         per_piece = [prompt for prompt in thinker.prompts if "FICHA:\n" in prompt]
         self.assertEqual(len(per_piece), 3)   # um pedido por ficha, só com ela
         for prompt in per_piece:
@@ -75,7 +70,7 @@ class TestDraftWithSummaries(_Base):
     def test_the_authors_opening_is_the_text(self) -> None:
         thinker = _Thinker()
         draft = self._draft(thinker, fixed_opening="O museu tem 3 peças de X. São estas:")
-        self.assertEqual((draft.text, draft.fixed_opening, len(thinker.prompts)), ("O museu tem 3 peças de X. São estas:", True, 3))
+        self.assertEqual((draft.opening, draft.fixed_opening, len(thinker.prompts)), ("O museu tem 3 peças de X. São estas:", True, 3))
 
     def test_pieces_of_the_same_set_get_one_sentence_each_and_a_grouped_card_gets_one(self) -> None:
         same_set = [ArtifactResult(artifact_id=f"p{n}", inventory_number=f"{n} Cer", title=f"Prato {n}", set_ids=["c:1"], sets=["Serviço"])
@@ -136,18 +131,6 @@ class TestDraftWithSummaries(_Base):
         self.assertIn("at most 20 words in all", build_draft_sentence_prompt(user_message="boats", card="x", language="en"))
         self.assertIn("speaks of none in particular", build_draft_opening_prompt(user_message="boats", cards="x", language="en"))
 
-    def test_a_draft_without_lines_is_only_its_opening(self) -> None:
-        draft = AnswerDraft(opening="Sim, há pinturas com barcos.", names=[], lines=[], summaries=["a", "b"])
-        self.assertEqual(merge_rewrite(draft, "Claro que sim, há pinturas com barcos!\n\n1. **Peça** – inventada.\nBoa visita!"),
-                         ("Claro que sim, há pinturas com barcos!", 0))
-        # uma abertura dela que já enumera peças, ou nada: fica a do rascunho
-        self.assertEqual(merge_rewrite(draft, "1. **Peça** – inventada.")[0], "Sim, há pinturas com barcos.")
-        self.assertEqual(merge_rewrite(draft, "Há a **Peça** e outras.")[0], "Sim, há pinturas com barcos.")
-        self.assertEqual(merge_rewrite(draft, "")[0], "Sim, há pinturas com barcos.")
-        merger = DraftRewriteMerger(draft)
-        merger.feed("Claro que sim.")
-        self.assertEqual((merger.text(), merger.opening_rewritten), ("Claro que sim.", True))
-
 
 class TestInTheSearch(_Flow):
     ALL = [f"doc_{n}" for n in range(1, 9)]
@@ -174,37 +157,13 @@ class TestInTheSearch(_Flow):
         self.assertEqual(stored["card_summaries"], {"question": self.OTHERS, "visual": False})
 
     def test_an_answer_by_author_keeps_the_catalogue_numbers(self) -> None:
-        service, llm = self._flow(_FlowThinker(cards=self.ALL), "isto não devia ser pedido", **self.FLAGS,
-                                  CHAT_CARD_SUMMARIES_REWRITE_OPENING=True)
+        service, llm = self._flow(_FlowThinker(cards=self.ALL), "isto não devia ser pedido", **self.FLAGS)
         response, streamed = self._ask(service)
         self.assertEqual(response.reply, AUTHOR_OPENING)
         self.assertEqual(streamed, response.reply)
-        self.assertEqual(llm.prompts, [])   # a abertura do autor nunca é trocada: nada há para reescrever
+        self.assertEqual(llm.prompts, [])   # a abertura é a dos números do catálogo: o modelo final não é chamado
         self.assertEqual(response.model_hint, "deterministic:author_counts")
         self.assertEqual([card.card_summary for card in response.artifact_results], [f"frase de Peça l{n}." for n in range(1, 9)])
-
-    def test_the_final_model_may_rewrite_the_opening_and_nothing_else(self) -> None:
-        wrote = "Com todo o gosto, aqui ficam as obras do pintor.\n\n1. **Peça l1** – inventada.\n\nBoa visita!"
-        service, llm = self._flow(_FlowThinker(cards=self.ALL, only="B"), wrote, **self.FLAGS, CHAT_CARD_SUMMARIES_REWRITE_OPENING=True)
-        response, streamed = self._ask(service, self.OTHERS)
-        self.assertEqual(len(llm.prompts), 1)
-        self.assertTrue(llm.prompts[0].endswith(f"TEXTO:\n{MODEL_OPENING}"))
-        self.assertEqual(response.reply, "Com todo o gosto, aqui ficam as obras do pintor.")
-        self.assertEqual(streamed, response.reply)
-        self.assertEqual(response.artifact_results[0].card_summary, "frase de Peça l1.")
-
-    def test_when_the_final_model_is_down_the_opening_is_the_drafts(self) -> None:
-        service, llm = self._flow(_FlowThinker(cards=self.ALL, only="B"), "x", **self.FLAGS, CHAT_CARD_SUMMARIES_REWRITE_OPENING=True)
-
-        async def down(**_kwargs):
-            raise LLMServiceError("AMÁLIA em baixo")
-
-        llm.generate_stream = down
-        llm.generate = down
-        response, streamed = self._ask(service, self.OTHERS)
-        self.assertEqual(response.reply, MODEL_OPENING)
-        self.assertEqual(streamed, response.reply)
-        self.assertEqual(response.artifact_results[0].card_summary, "frase de Peça l1.")
 
     def test_when_the_draft_fails_the_list_stays_in_the_text(self) -> None:
         wrote = "Aqui ficam.\n" + "\n".join(f"{n}. **Peça l{n}** – reescrita {n}." for n in range(1, 9))

@@ -51,7 +51,6 @@ from app.services.catalogue_analytics import (
 from app.prompts.chat_prompts import (
     build_draft_opening_prompt,
     build_draft_sentence_prompt,
-    build_rewrite_prompt,
     build_describe_artifact_prompt,
     build_final_answer_prompt_v2,
     build_tour_context_prompt,
@@ -123,7 +122,7 @@ from app.services.chat_session_store import (
     get_chat_session_store,
 )
 from app.services.chat_i18n import normalize_language, translate
-from app.services.draft_rewrite import AnswerDraft, DraftRewriteMerger, merge_rewrite
+from app.services.draft_rewrite import AnswerDraft
 from app.services.llm_service import LLMResponse, LLMService, LLMServiceError, get_llm_service, get_preprocess_llm_service
 from app.services.opensearch_client import OpenSearchGateway, get_opensearch_gateway
 from app.services.model_retrieval import ModelRetrievalService, get_model_retrieval_service
@@ -4117,7 +4116,7 @@ class ChatService:
         info.update(card_summaries=sum(1 for summary in summaries if summary),
                     elapsed_ms=round((time.monotonic() - started) * 1000, 1))
         return AnswerDraft(
-            opening=written_opening, names=[], lines=[], fixed_opening=bool(fixed_opening), info=info, summaries=summaries
+            opening=written_opening, summaries=summaries, fixed_opening=bool(fixed_opening), info=info
         )
 
     async def _results_page_card_summaries(
@@ -4152,49 +4151,6 @@ class ChatService:
             card.model_copy(update={"card_summary": self._card_summary_or_record(card, written, language=language)})
             for card, written in zip(cards, sentences)
         ]
-
-    def _rewrite_stream(
-        self,
-        factory: Callable[[], Callable[[str], Awaitable[None]]],
-        draft: AnswerDraft,
-        clean: Callable[[str], str],
-    ) -> tuple[Callable[[], Callable[[str], Awaitable[None]]], Callable[[str], Awaitable[None]]]:
-        """O streaming de uma resposta reescrita a partir do rascunho: cada
-        linha que a AMÁLIA acaba passa pelo DraftRewriteMerger e segue a linha
-        que fica (a dela ou a do rascunho). O que é enviado é sempre o
-        princípio do texto final; `finish(texto final)` envia o que faltar."""
-        last: dict[str, Any] = {}
-
-        def wrapped() -> Callable[[str], Awaitable[None]]:
-            emit = factory()
-            stream = {"merger": DraftRewriteMerger(draft, clean=clean), "buffer": "", "sent": ""}
-            last["emit"], last["stream"] = emit, stream
-
-            async def filtered(delta: str) -> None:
-                stream["buffer"] += delta or ""
-                while "\n" in stream["buffer"]:
-                    line, stream["buffer"] = stream["buffer"].split("\n", 1)
-                    stream["merger"].feed(line)
-                text = stream["merger"].text()
-                if len(text) > len(stream["sent"]) and text.startswith(stream["sent"]):
-                    more, stream["sent"] = text[len(stream["sent"]):], text
-                    await emit(more)
-
-            return filtered
-
-        async def finish(final_text: str) -> None:
-            stream = last.get("stream")
-            if not stream:
-                return
-            if not final_text.startswith(stream["sent"]):
-                log_event(logger, logging.INFO, "chat.stream.rewrite_mismatch", sent_chars=len(stream["sent"]))
-                return
-            more = final_text[len(stream["sent"]):]
-            if more:
-                stream["sent"] = final_text
-                await last["emit"](more)
-
-        return wrapped, finish
 
     def _committed_list_stream(
         self,
@@ -6510,11 +6466,9 @@ class ChatService:
             except Exception as exc:  # noqa: BLE001
                 log_event(logger, logging.WARNING, "chat.draft.error", error=exc)
                 answer_draft = None
-        # A frase de cada peça vai no cartão dela e o texto é só a abertura. Sem
-        # CHAT_CARD_SUMMARIES_REWRITE_OPENING (e sempre na abertura do autor, que nunca é trocada) o texto
-        # já está escrito e o modelo final não é chamado.
-        answer_is_final = False
-        if answer_draft is not None and answer_draft.summaries is not None:
+        # A frase de cada peça vai no cartão dela e o texto é a abertura do rascunho, que já está
+        # escrita: nessas respostas o modelo final não é chamado e não há prompt final.
+        if answer_draft is not None:
             paged_artifact_results = [
                 card.model_copy(update={"card_summary": summary})
                 for card, summary in zip(paged_artifact_results, answer_draft.summaries)
@@ -6522,11 +6476,7 @@ class ChatService:
             if isinstance(state.last_paged_retrieval_request, dict):
                 # os cartões de «Ver mais resultados» levam a sua frase, escrita com o mesmo pedido
                 state.last_paged_retrieval_request["card_summaries"] = {"question": draft_question, "visual": bool(visual_facts)}
-            answer_is_final = answer_draft.fixed_opening or not bool(
-                getattr(self.settings, "CHAT_CARD_SUMMARIES_REWRITE_OPENING", False)
-            )
-        if answer_draft is not None:
-            final_message = build_rewrite_prompt(museum_name=search_museum_name, draft=answer_draft.text, language=language)
+            final_message = ""
         else:
             final_message = self._build_final_prompt(
                 payload=payload,
@@ -6596,18 +6546,13 @@ class ChatService:
                 )
             return text
 
-        def clean_rewritten_line(line: str) -> str:
-            return self._sanitize_assistant_reply(line, docs=reply_docs, language=language)
-
         finish_committed: Callable[[str], Awaitable[None]] | None = None
         flush_author_opening: Callable[[], Awaitable[None]] | None = None
         flush_bold_names: Callable[[], Awaitable[None]] | None = None
-        if stream_cb_factory is not None and answer_draft is not None:
-            # o rascunho reescrito: segue, linha a linha, o que fica na resposta final
-            if not answer_is_final:
-                stream_cb_factory, finish_committed = self._rewrite_stream(stream_cb_factory, answer_draft, clean_rewritten_line)
-        elif (
-            stream_cb_factory is not None
+        # com rascunho o texto já está escrito e segue de uma vez, mais abaixo
+        streams_the_model = stream_cb_factory is not None and answer_draft is None
+        if (
+            streams_the_model
             and list_planned
             and lists_cards
             and not select_cards
@@ -6616,13 +6561,12 @@ class ChatService:
             stream_cb_factory, finish_committed = self._committed_list_stream(
                 stream_cb_factory, lambda raw, report=None: finish_reply(sanitize_reply(raw), report), opening=author_opening,
             )
-        elif stream_cb_factory is not None and author_opening:
+        elif streams_the_model and author_opening:
             stream_cb_factory, flush_author_opening = self._author_opening_stream(stream_cb_factory, author_opening)
         # o nome das peças a negrito já no streaming (o filtro mais perto do modelo)
         if (
-            stream_cb_factory is not None
+            streams_the_model
             and finish_committed is None
-            and answer_draft is None
             and paged_artifact_results
             and not preselected_none
             and not self._is_treasure_list_request(retrieval_request)
@@ -6631,36 +6575,26 @@ class ChatService:
 
         llm_started_at = time.monotonic()
         try:
-            try:
-                if answer_is_final and answer_draft is not None:
-                    # o texto é a abertura do rascunho; quem a escreveu foi o
-                    # pré-processamento (ou os números do catálogo, numa resposta por autor)
-                    llm_response = LLMResponse(
-                        text=answer_draft.opening,
-                        model=(
-                            "deterministic:author_counts" if answer_draft.fixed_opening
-                            else str(self.settings.llm_model_resolved)
-                        ),
-                        response_format=requested_format, finish_reason="stop",
-                    )
-                else:
-                    llm_response = await self._generate_final_answer_with_context_retries(
-                        initial_message=final_message,
-                        response_format=requested_format,
-                        system_prompt=self._final_system_prompt(payload.system_prompt, language),
-                        model_override=payload.model_override,
-                        visible_result_count=retry_context_result_count,
-                        build_message_for_result_count=build_text_final_message_for_result_count,
-                        stream_cb_factory=stream_cb_factory,
-                    )
-            except LLMServiceError as rewrite_exc:
-                if answer_draft is None:
-                    raise
-                # a AMÁLIA falhou: a resposta é o rascunho, que já está escrito
-                log_event(logger, logging.WARNING, "chat.draft.rewrite_error", query_id=query_id, error=rewrite_exc)
+            if answer_draft is not None:
+                # o texto é a abertura do rascunho; quem a escreveu foi o
+                # pré-processamento (ou os números do catálogo, numa resposta por autor)
                 llm_response = LLMResponse(
-                    text="", model=payload.model_override or self.settings.llm_model_resolved,
-                    response_format=requested_format, finish_reason="error",
+                    text=answer_draft.opening,
+                    model=(
+                        "deterministic:author_counts" if answer_draft.fixed_opening
+                        else str(self.settings.llm_model_resolved)
+                    ),
+                    response_format=requested_format, finish_reason="stop",
+                )
+            else:
+                llm_response = await self._generate_final_answer_with_context_retries(
+                    initial_message=final_message,
+                    response_format=requested_format,
+                    system_prompt=self._final_system_prompt(payload.system_prompt, language),
+                    model_override=payload.model_override,
+                    visible_result_count=retry_context_result_count,
+                    build_message_for_result_count=build_text_final_message_for_result_count,
+                    stream_cb_factory=stream_cb_factory,
                 )
         except LLMServiceError as exc:
             llm_latency_ms = (time.monotonic() - llm_started_at) * 1000
@@ -6751,11 +6685,8 @@ class ChatService:
         llm_text, model_cards = (
             self._split_card_selection(llm_response.text) if select_cards else (llm_response.text, None)
         )
-        rewritten_lines: int | None = None
-        if answer_draft is not None and answer_is_final:
-            final_reply_text, rewritten_lines = answer_draft.opening, 0
-        elif answer_draft is not None:
-            final_reply_text, rewritten_lines = merge_rewrite(answer_draft, llm_response.text, clean=clean_rewritten_line)
+        if answer_draft is not None:
+            final_reply_text = answer_draft.opening
         else:
             final_reply_text = sanitize_reply(llm_text)
         # Quick win FILT-02 (modo observação): regista títulos/inventários
@@ -6798,17 +6729,7 @@ class ChatService:
 
         if answer_draft is None:
             final_reply_text = finish_reply(final_reply_text)
-        else:
-            log_event(
-                logger, logging.INFO, "chat.draft.rewritten",
-                conversation_id=conversation_id, query_id=query_id, lines=len(answer_draft.lines), rewritten=rewritten_lines,
-                **(
-                    {"card_summaries": sum(1 for summary in answer_draft.summaries if summary),
-                     "opening": "final" if answer_is_final else ("rewritten" if final_reply_text != answer_draft.opening else "draft")}
-                    if answer_draft.summaries is not None else {}
-                ),
-            )
-        if answer_is_final and stream_cb_factory is not None:
+        elif stream_cb_factory is not None:
             # o modelo final não escreveu: o texto segue de uma vez
             await stream_cb_factory()(final_reply_text)
         if finish_committed is not None:

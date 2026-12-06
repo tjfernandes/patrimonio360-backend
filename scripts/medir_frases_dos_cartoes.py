@@ -1,18 +1,15 @@
 """Mede as respostas com a frase de cada peça no cartão dela.
 
-  python scripts/medir_frases_dos_cartoes.py [x2] [--variantes=cartoes,cartoes_amalia] [--guardar=ficheiro.json] [--ver]
+  python scripts/medir_frases_dos_cartoes.py [x2] [--guardar=ficheiro.json] [--ver]
 
 Corre da raiz do repositório, com o .env de produção (OpenSearch, AMÁLIA e modelo de pré-processamento).
 Como scripts/medir_lista_da_resposta.py: fixa os cartões de cada caso (a pesquisa e a escolha não correm) e
 pede a resposta ao serviço, com o streaming ligado. Casos: os 20 de tests/visual_answer_cases.py (os mesmos
 do docs/rascunho-e-reescrita.md) e, à parte, cinco com perguntas diretas e cartões de tipos misturados.
-Variantes:
-
-  cartoes         como em produção: o texto é a abertura do pré-processamento; a AMÁLIA não é chamada
-  cartoes_amalia  + CHAT_CARD_SUMMARIES_REWRITE_OPENING: a AMÁLIA reescreve a abertura
-
-A variante «rascunho» (a lista no texto, como em produção a 2026-11-24) saiu com a flag; os números dela estão
-em docs/frases-nos-cartoes.md e só corre no ramo com-qwen-2026-12-05.
+Mede uma só variante, «cartoes», como em produção: o texto é a abertura do pré-processamento e a AMÁLIA não é
+chamada. As variantes «rascunho» (a lista no texto, como em produção a 2026-11-24) e «cartoes_amalia» (a AMÁLIA
+a reescrever a abertura) saíram com as flags; os números delas estão em docs/frases-nos-cartoes.md e só correm
+no ramo com-qwen-2026-12-05.
 
 Conta, por variante: tempo de resposta, texto enviado por streaming igual ao final, texto com lista ou
 negrito, cartões com frase (do modelo ou da ficha), tamanho das frases, frases que repetem o título ou dizem
@@ -42,7 +39,6 @@ VEZES = next((int(a[1:]) for a in sys.argv[1:] if a.startswith("x") and a[1:].is
 GUARDAR = next((a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--guardar=")), None)
 VARIANTES = {
     "cartoes": {},
-    "cartoes_amalia": {"CHAT_CARD_SUMMARIES_REWRITE_OPENING": True},
 }
 # perguntas diretas e cartões de tipos misturados (a frase deve dizer o que a peça é, mesmo não sendo o pedido)
 EXTRA = [
