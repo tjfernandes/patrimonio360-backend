@@ -14,6 +14,9 @@
 # O modelo de visão do «apontar» (vLLM, 127.0.0.1:8005, deploy/vlm/amalia_vlm.sh)
 # também não: só é arrancado e vigiado se o .env tiver POINT_VERIFY_ENABLED=true,
 # e sem ele o apontar decide só pelo cosseno.
+# As salvaguardas do chat (vLLM, 127.0.0.1:8006, deploy/guard/amalia_guard.sh)
+# também não: só são arrancadas e vigiadas se o .env tiver GUARD_BASE_URL, e sem
+# elas o chat responde sem filtro.
 #
 #   deploy/amalia_online.sh            verifica e repara o que estiver em baixo
 #   deploy/amalia_online.sh --status   só diagnostica, não mexe
@@ -43,6 +46,7 @@ LOG_BACKEND="$HOME/.amalia_backend.log"
 UVICORN_BIN="$(command -v uvicorn 2>/dev/null || echo "$HOME/miniconda3/envs/visitas_virtuais/bin/uvicorn")"
 LLM_SCRIPT="$BACKEND/deploy/llm/amalia_llm.sh"
 VLM_SCRIPT="$BACKEND/deploy/vlm/amalia_vlm.sh"
+GUARD_SCRIPT="$BACKEND/deploy/guard/amalia_guard.sh"
 
 verde() { printf '\033[92m%s\033[0m\n' "$1"; }
 vermelho() { printf '\033[91m%s\033[0m\n' "$1"; }
@@ -96,6 +100,14 @@ llm_vivo()     { tenta 2 _llm_ok; }
 vlm_vivo()     { tenta 2 _vlm_ok; }
 vlm_em_falta() { vlm_pedido && ! vlm_vivo; }
 
+_guard_ok() { [ -x "$GUARD_SCRIPT" ] && "$GUARD_SCRIPT" --status > /dev/null 2>&1; }
+# as salvaguardas só fazem falta se o backend as for usar (GUARD_BASE_URL no .env)
+guard_pedido() {
+  grep -qE '^[[:space:]]*GUARD_BASE_URL[[:space:]]*=[[:space:]]*"?[^"[:space:]#]' "$BACKEND/.env" 2>/dev/null
+}
+guard_vivo()     { tenta 2 _guard_ok; }
+guard_em_falta() { guard_pedido && ! guard_vivo; }
+
 arranca_llm() {
   [ -x "$LLM_SCRIPT" ] || return 1
   amarelo "  a arrancar o LLM local (vLLM)…"
@@ -108,6 +120,13 @@ arranca_vlm() {
   amarelo "  a arrancar o modelo de visão do apontar (vLLM :8005)…"
   "$VLM_SCRIPT" > /dev/null 2>&1 && return 0
   vermelho "  o modelo de visão não subiu — o apontar decide só pelo cosseno (ver ~/.amalia_vlm.log)"; return 1
+}
+
+arranca_guard() {
+  [ -x "$GUARD_SCRIPT" ] || return 1
+  amarelo "  a arrancar as salvaguardas do chat (vLLM :8006)…"
+  "$GUARD_SCRIPT" > /dev/null 2>&1 && return 0
+  vermelho "  as salvaguardas não subiram — o chat responde sem filtro (ver ~/.amalia_guard.log)"; return 1
 }
 
 arranca_backend() {
@@ -151,6 +170,9 @@ estado() {
   elif ! vlm_pedido; then echo "  VLM       não pedido (POINT_VERIFY_ENABLED desligado no .env)"
   elif vlm_vivo;    then verde "  VLM       ok (vLLM 127.0.0.1:8005, apontar)"
   else amarelo "  VLM       EM BAIXO — o apontar decide só pelo cosseno"; fi
+  if ! guard_pedido; then echo "  salvaguardas não pedidas (GUARD_BASE_URL vazio no .env)"
+  elif guard_vivo;   then verde "  salvaguardas ok (vLLM 127.0.0.1:8006, chat)"
+  else amarelo "  salvaguardas EM BAIXO — o chat responde sem filtro"; fi
   if backend_vivo; then verde "  backend   ok (porto $p)"; else vermelho "  backend   EM BAIXO"; fi
   if tunel_vivo;  then verde "  túnel     ok (VPS:$PORTO_VPS → local:$p)"; else vermelho "  túnel     EM BAIXO"; fi
   if fora_vivo;   then verde "  de fora   ok — os participantes conseguem usar"; else vermelho "  de fora   EM BAIXO"; fi
@@ -163,6 +185,7 @@ repara() {
   # depois do LLM (que reserva uma fatia da GPU e conta com ela livre) e sem
   # atrasar a cadeia crítica; também não bloqueia
   if vlm_em_falta; then arranca_vlm || true; fi
+  if guard_em_falta; then arranca_guard || true; fi
   return $rc
 }
 
@@ -201,12 +224,15 @@ case "$MODO" in
       elif vlm_em_falta; then
         amarelo "$(date '+%H:%M:%S') — modelo de visão em baixo (apontar só pelo cosseno), a arrancar"
         arranca_vlm && verde "$(date '+%H:%M:%S') — modelo de visão reposto"
+      elif guard_em_falta; then
+        amarelo "$(date '+%H:%M:%S') — salvaguardas em baixo (chat sem filtro), a arrancar"
+        arranca_guard && verde "$(date '+%H:%M:%S') — salvaguardas repostas"
       fi
       sleep 60
     done ;;
   *)
     echo "verificação em $(date '+%H:%M:%S'):"; estado
-    if fora_vivo && llm_vivo && ! vlm_em_falta; then verde "\nEstá tudo de pé — nada a fazer."; else
+    if fora_vivo && llm_vivo && ! vlm_em_falta && ! guard_em_falta; then verde "\nEstá tudo de pé — nada a fazer."; else
       echo; repara && { verde "Reposto:"; estado; } || { vermelho "Falhou:"; estado; exit 1; }
     fi ;;
 esac

@@ -5,9 +5,11 @@
 #
 # Porquê: a API remota custava 3–8 s por resposta (rede + fila partilhada). Em
 # local, com prefix caching e CUDA graphs, a resposta final passa a ~1–2 s e as
-# chamadas JSON pequenas a ~0,1–0,2 s. Custa VRAM (~29 GB com a utilização por
-# omissão), que cabe ao lado do backend (embeddings text8 + VL8, ~33 GB) numa
-# RTX PRO 6000 de 96 GB.
+# chamadas JSON pequenas a ~0,1–0,2 s. Custa VRAM: ~21 GB com a utilização por
+# omissão (0.22: 17 GB de pesos e 2,7 GB de cache KV). É pouca cache de propósito,
+# para caberem ao lado o backend (~38 GB), o AMALIA-VL (~22 GB) e as
+# salvaguardas (~9 GB) numa RTX PRO 6000 de 96 GB. Com mais GPU livre, 0.30 dá
+# 10,7 GB de cache.
 #
 # Segurança: bind só em 127.0.0.1 (o nginx do VPS nunca vê este porto); a
 # revisão do modelo é pinada; os pesos vêm da cache HF partilhada (fora do repo)
@@ -19,7 +21,7 @@
 #
 # Configuração por variáveis (com defaults):
 #   AMALIA_LLM_MODEL, AMALIA_LLM_REVISION, AMALIA_LLM_PORT (8004),
-#   AMALIA_LLM_GPU_UTIL (0.30), AMALIA_LLM_MAX_MODEL_LEN (16384),
+#   AMALIA_LLM_GPU_UTIL (0.22), AMALIA_LLM_MAX_MODEL_LEN (16384),
 #   AMALIA_LLM_MAX_NUM_SEQS (16), AMALIA_LLM_CONDA_ENV (hbim-llm — o ambiente
 #   com vLLM 0.26 já usado no projeto HBIM)
 set -u
@@ -27,7 +29,7 @@ set -u
 MODEL="${AMALIA_LLM_MODEL:-amalia-llm/AMALIA-S-9B-1226-DPO}"
 REVISION="${AMALIA_LLM_REVISION:-8fbece1cb62acb4ee00f87fba8b2d6624351bbda}"
 PORT="${AMALIA_LLM_PORT:-8004}"
-GPU_UTIL="${AMALIA_LLM_GPU_UTIL:-0.30}"
+GPU_UTIL="${AMALIA_LLM_GPU_UTIL:-0.22}"
 MAX_LEN="${AMALIA_LLM_MAX_MODEL_LEN:-16384}"
 MAX_SEQS="${AMALIA_LLM_MAX_NUM_SEQS:-16}"
 ENV_NAME="${AMALIA_LLM_CONDA_ENV:-hbim-llm}"

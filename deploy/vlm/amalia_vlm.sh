@@ -1,15 +1,23 @@
 #!/bin/bash
-# Serve o modelo de visão do «apontar e perguntar» (Qwen3-VL-8B, vLLM, API
-# OpenAI) na GPU desta máquina, em 127.0.0.1:8005.
+# Serve o modelo de visão do «apontar e perguntar» (vLLM, API OpenAI) na GPU
+# desta máquina, em 127.0.0.1:8005. Desde 2026-12-07 é o amalia-llm/AMALIA-VL-DPO
+# (docs/amalia-vl-e-salvaguardas.md); antes era o Qwen3-VL-8B.
 #
 # É a ele que o backend pergunta, com POINT_VERIFY_ENABLED=true, qual das 3
 # melhores candidatas é exatamente a peça apontada (app/services/point_verify.py,
 # POINT_VERIFY_BASE_URL). Sem ele a responder o apontar continua a funcionar,
 # mas só pelo cosseno: o registo traz «verify: unavailable».
-# As ferramentas offline (tools/apontar, tools/percursos) usam o mesmo servidor.
+# As ferramentas offline (tools/apontar, tools/percursos) usam o mesmo porto, mas
+# com o Qwen3-VL-8B, para o qual os prompts delas foram escritos: com o backend
+# em baixo, arranca-se à mão com
+#   AMALIA_VLM_MODEL=Qwen/Qwen3-VL-8B-Instruct-FP8 \
+#   AMALIA_VLM_REVISION=9cdc6310a8cb770ce18efaf4e9935334512aee45 \
+#   AMALIA_VLM_KV_CACHE_GB=8 AMALIA_VLM_MAX_MODEL_LEN=12288 deploy/vlm/amalia_vlm.sh
 #
-# Memória: o modelo ocupa ~11,5 GB mais a cache KV. A cache é fixada em GB
-# (AMALIA_VLM_KV_CACHE_GB, 8 por omissão → ~20 GB no total) em vez de ser uma
+# Memória: o AMALIA-VL ocupa ~18 GB mais a cache KV (~22 GB no total). A cache
+# é pequena de propósito (2 GB): a GPU leva também o backend, o modelo de texto
+# e as salvaguardas, e cada pedido do apontar gasta cerca de 2 mil tokens. A
+# cache é fixada em GB (AMALIA_VLM_KV_CACHE_GB) em vez de ser uma
 # fatia da GPU: com a AMÁLIA e o backend já carregados, o vLLM desconta da fatia
 # a memória que os outros ocupam e morre no arranque com «No available memory
 # for the cache blocks» (visto a 2026-09-29). Com a cache fixa arranca tanto com
@@ -32,14 +40,14 @@
 # POINT_VERIFY_BASE_URL no .env do backend.
 set -u
 
-MODEL="${AMALIA_VLM_MODEL:-Qwen/Qwen3-VL-8B-Instruct-FP8}"
-REVISION="${AMALIA_VLM_REVISION:-9cdc6310a8cb770ce18efaf4e9935334512aee45}"
+MODEL="${AMALIA_VLM_MODEL:-amalia-llm/AMALIA-VL-DPO}"
+REVISION="${AMALIA_VLM_REVISION:-763f11ddf67ad8873e30d4248eff60d02ebb0a6d}"
 PORT="${AMALIA_VLM_PORT:-8005}"
-KV_CACHE_GB="${AMALIA_VLM_KV_CACHE_GB:-8}"
+KV_CACHE_GB="${AMALIA_VLM_KV_CACHE_GB:-2}"
 GPU_UTIL="${AMALIA_VLM_GPU_UTIL:-0.30}"
 # até 3 fotografias por pedido (~1 400 tokens de visão cada) + texto + resposta
-MAX_LEN="${AMALIA_VLM_MAX_MODEL_LEN:-12288}"
-MAX_SEQS="${AMALIA_VLM_MAX_NUM_SEQS:-32}"
+MAX_LEN="${AMALIA_VLM_MAX_MODEL_LEN:-8192}"
+MAX_SEQS="${AMALIA_VLM_MAX_NUM_SEQS:-8}"
 IMAGES="${AMALIA_VLM_IMAGES_PER_PROMPT:-3}"
 ENV_NAME="${AMALIA_VLM_CONDA_ENV:-hbim-llm}"
 LOG="${AMALIA_VLM_LOG:-$HOME/.amalia_vlm.log}"

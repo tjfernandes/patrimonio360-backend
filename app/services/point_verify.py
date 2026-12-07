@@ -3,17 +3,19 @@ candidatas do índice.
 
 O kNN do Qwen3-VL-Embedding devolve peças parecidas; só o cosseno não
 distingue duas casacas gémeas nem percebe que um painel pintado na parede não
-é um leque. Dado o recorte e uma grelha com as fotos das candidatas (A, B, C),
-o VLM (Qwen3-VL-8B no vLLM da :8005) diz qual é exatamente a mesma peça, ou
-nenhuma. Medido offline em 10 panoramas (2026-10-28): a cobertura das peças
-com hotspot passou de 1/67 para 31/72; as escolhas erradas eram decoração do
-edifício com cosseno < 0,6, daí o travão POINT_VERIFY_MIN_SCORE.
+é um leque. Dado o recorte e a fotografia de cada candidata, o modelo de
+visão (vLLM na :8005) diz, candidata a candidata, se é exatamente a mesma
+peça. Medido offline em 10 panoramas com o Qwen3-VL-8B (2026-10-28): a
+cobertura das peças com hotspot passou de 1/67 para 31/72; as escolhas erradas
+eram decoração do edifício com cosseno < 0,6, daí o travão POINT_VERIFY_MIN_SCORE.
 
 Sem resposta do VLM (desligado, lento, erro) o fluxo segue como antes.
 
-Desde 2026-12-05 o pré-processamento do chat é feito pela AMÁLIA, mas este
-modelo de visão continua: confirma a peça no apontar e serve o varrimento
-offline de objetos (tools/apontar) e as outras ferramentas offline.
+Desde 2026-12-07 o modelo é o amalia-llm/AMALIA-VL-DPO, com outra pergunta
+(ver PROMPT_SIDE). O Qwen3-VL-8B continua em disco para o varrimento offline
+de objetos (tools/apontar) e as outras ferramentas offline, que têm os seus
+próprios prompts: arranca-se à mão quando forem precisas
+(AMALIA_VLM_MODEL=Qwen/Qwen3-VL-8B-Instruct-FP8 deploy/vlm/amalia_vlm.sh).
 """
 
 from __future__ import annotations
@@ -37,16 +39,27 @@ LETTERS = "ABCDE"
 
 # Par a par: o recorte e UMA candidata por pedido. Com a grelha de três, o
 # modelo projetava os pormenores do recorte na candidata mais parecida (um
-# medalhão oval com Ecce Homo «confirmado» num relicário hexagonal, 2026-10-28);
-# a pergunta sim/não por candidata, com as três em paralelo, acertou nos quatro
-# casos de teste e demora o mesmo (~0,4–0,7 s).
-PROMPT_PAIR_PT = (
-    "Duas imagens: a primeira é um recorte de uma peça fotografada numa sala de museu (pode estar atrás de vidro, de lado, "
-    "ou ser só parte da peça); a segunda é a fotografia de catálogo de UMA peça candidata. É exatamente a mesma peça "
-    "física? Compara a forma geral (oval, hexagonal, retangular…), o motivo representado (figura, cena, inscrição) e a "
-    "decoração. Peças do mesmo tipo mas diferentes não contam. "
-    'Responde só com JSON: {"same": true | false, "confidence": 0.0 a 1.0, "reason": "poucas palavras"}'
+# medalhão oval com Ecce Homo «confirmado» num relicário hexagonal, 2026-10-28).
+#
+# Desde 2026-12-07 quem confirma é o AMALIA-VL, e a pergunta mudou com ele
+# (docs/amalia-vl-e-salvaguardas.md): o recorte e a candidata vão numa só imagem,
+# lado a lado, e o modelo descreve as duas peças antes de decidir. Com duas
+# imagens no pedido cada par gastava mais de 10 mil tokens e, perguntado
+# diretamente, o modelo dizia «é a mesma» a metade das peças diferentes; com
+# uma imagem (cerca de 2 mil tokens) e a descrição primeiro, em 24 pares de
+# fotografias do acervo reconheceu 6 das 8 iguais e nenhuma das 16 diferentes
+# passou por igual. A pergunta em inglês mediu melhor do que em português
+# (3 das 8 iguais). Demora cerca de 1,1 s por par.
+PROMPT_SIDE = (
+    "The image has two halves separated by a white bar. On the LEFT is a crop of an object photographed in a museum room. "
+    "On the RIGHT is the catalogue photograph of a candidate object. First say in a few words what the left object is and "
+    "what the right object is (kind of object, shape, colours, what it depicts). Then decide whether they are the very "
+    "same physical object: \"yes\" only if they are the same piece; if they are different kinds of object, or the same "
+    "kind with a different shape, motif or decoration, \"no\".\n"
+    'Answer with JSON only: {"left": "...", "right": "...", "same_object": "no" or "yes"}'
 )
+# o modelo não dá a sua confiança: um «sim» lido do JSON vale isto (acima de POINT_VERIFY_MIN_CONFIDENCE)
+SIDE_CONFIDENCE = 0.9
 
 PROMPT_PT = (
     "A primeira imagem é um recorte de uma peça fotografada numa sala de museu (pode estar atrás de vidro, de lado, "
@@ -127,35 +140,45 @@ def grid_data_url(paths: list[Path], cell: int = 360) -> str:
     return _jpeg_data_url(grid)
 
 
-def photo_data_url(path: Path, max_side: int = 640) -> str | None:
+def side_by_side_data_url(crop_jpeg: bytes, photo: Path, side: int = 384) -> str | None:
+    """O recorte à esquerda e a fotografia da candidata à direita, numa só imagem,
+    cada um num quadrado cinzento e com uma barra branca ao meio."""
     from PIL import Image
 
+    def square(image: Any) -> Any:
+        image = image.convert("RGB")
+        image.thumbnail((side, side))
+        canvas = Image.new("RGB", (side, side), (128, 128, 128))
+        canvas.paste(image, ((side - image.width) // 2, (side - image.height) // 2))
+        return canvas
+
     try:
-        with Image.open(path) as im:
-            im = im.convert("RGB")
-            im.thumbnail((max_side, max_side))
-            return _jpeg_data_url(im)
+        with Image.open(BytesIO(crop_jpeg)) as crop, Image.open(photo) as candidate:
+            canvas = Image.new("RGB", (side * 2 + 16, side), (255, 255, 255))
+            canvas.paste(square(crop), (0, 0))
+            canvas.paste(square(candidate), (side + 16, 0))
+            return _jpeg_data_url(canvas, quality=88)
     except Exception:  # noqa: BLE001
         return None
 
 
 def parse_pair(text: str) -> tuple[bool, float, str]:
-    """{"same": true|false, "confidence": …, "reason": …}; sem JSON lê-se um «sim»/«true» solto."""
+    """{"left": …, "right": …, "same_object": "no"|"yes"}: (é a mesma, confiança, as duas descrições).
+    Só um «yes» lido do JSON confirma; sem JSON, ou sem a resposta, não é a mesma."""
     found = re.search(r"\{.*\}", text or "", flags=re.S)
     if not found:
-        return bool(re.search(r"\b(true|sim|yes)\b", (text or "").lower())), 0.0, (text or "")[:80]
+        return False, 0.0, (text or "").strip()[:80]
     try:
         data = json.loads(found.group(0))
     except json.JSONDecodeError:
-        return False, 0.0, (text or "")[:80]
-    same = data.get("same")
-    if isinstance(same, str):
-        same = same.strip().lower() in {"true", "sim", "yes"}
-    try:
-        confidence = float(data.get("confidence") or 0.0)
-    except (TypeError, ValueError):
-        confidence = 0.0
-    return bool(same), confidence, str(data.get("reason") or "")[:80]
+        return False, 0.0, (text or "").strip()[:80]
+    answer = str(data.get("same_object") if data.get("same_object") is not None else "").strip().lower()
+    reason = " / ".join(part for part in (str(data.get("left") or "").strip(), str(data.get("right") or "").strip()) if part)[:80]
+    if answer in {"yes", "sim", "true"}:
+        return True, SIDE_CONFIDENCE, reason
+    if answer in {"no", "não", "nao", "false"}:
+        return False, SIDE_CONFIDENCE, reason
+    return False, 0.0, reason
 
 
 def parse_answer(text: str, count: int) -> tuple[int | None, float, str]:
@@ -205,15 +228,14 @@ class PointVerifier:
             return False
 
     async def _pair(self, crop_url: str, photo: Path) -> tuple[bool, float, str]:
-        photo_url = await asyncio.to_thread(photo_data_url, photo)
-        if photo_url is None:
+        pair_url = await asyncio.to_thread(side_by_side_data_url, base64.b64decode(crop_url.split(",", 1)[1]), photo)
+        if pair_url is None:
             return False, 0.0, "foto ilegível"
         response = await self._vlm().chat.completions.create(
-            model=self.model, temperature=0.0, max_tokens=100,
+            model=self.model, temperature=0.0, max_tokens=160,
             messages=[{"role": "user", "content": [
-                {"type": "image_url", "image_url": {"url": crop_url}},
-                {"type": "image_url", "image_url": {"url": photo_url}},
-                {"type": "text", "text": PROMPT_PAIR_PT},
+                {"type": "image_url", "image_url": {"url": pair_url}},
+                {"type": "text", "text": PROMPT_SIDE},
             ]}],
         )
         text = (response.choices[0].message.content or "") if response.choices else ""

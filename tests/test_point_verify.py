@@ -7,22 +7,28 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from io import BytesIO
 import tempfile
 import unittest
 from pathlib import Path
 
 from PIL import Image
 
-from app.services.point_verify import PointVerifier, VerifyResult, grid_data_url, parse_answer, parse_pair, resolve_image_path
+from app.services.point_verify import PROMPT_SIDE, PointVerifier, VerifyResult, grid_data_url, parse_answer, parse_pair, side_by_side_data_url, resolve_image_path
 
 
 class TestParsePair(unittest.TestCase):
     def test_json_and_loose(self) -> None:
-        self.assertEqual(parse_pair('{"same": true, "confidence": 0.9, "reason": "mesma moldura"}'), (True, 0.9, "mesma moldura"))
-        self.assertEqual(parse_pair('```json\n{"same": false, "confidence": 0.95, "reason": "hexagonal vs oval"}\n```'), (False, 0.95, "hexagonal vs oval"))
-        self.assertEqual(parse_pair('{"same": "sim", "confidence": "0.7"}'), (True, 0.7, ""))
-        self.assertEqual(parse_pair("Não, são peças diferentes.")[0], False)
-        self.assertEqual(parse_pair("")[0], False)
+        # o modelo descreve as duas peças e só depois decide; a confiança de uma resposta lida é fixa
+        self.assertEqual(parse_pair('{"left": "leque", "right": "leque pintado", "same_object": "yes"}'), (True, 0.9, "leque / leque pintado"))
+        self.assertEqual(parse_pair('```json\n{"left": "medalhão oval", "right": "relicário hexagonal", "same_object": "no"}\n```'),
+                         (False, 0.9, "medalhão oval / relicário hexagonal"))
+        self.assertEqual(parse_pair('{"left": "a", "right": "b", "same_object": "Sim"}')[:2], (True, 0.9))
+        # sem a resposta, ou sem JSON, não confirma (um «yes» solto no texto não conta)
+        self.assertEqual(parse_pair('{"left": "a", "right": "b"}')[:2], (False, 0.0))
+        self.assertEqual(parse_pair("Yes, they are the same object.")[:2], (False, 0.0))
+        self.assertEqual(parse_pair("")[:2], (False, 0.0))
+        self.assertIn('"same_object": "no" or "yes"', PROMPT_SIDE)
 
 
 class TestPairwiseDecision(unittest.TestCase):
@@ -82,6 +88,17 @@ class TestImagesAndGrid(unittest.TestCase):
         self.assertIsNone(resolve_image_path(self.root, "../../etc/passwd"))
         self.assertIsNone(resolve_image_path(None, "Images/x.jpg"))
         self.assertIsNone(resolve_image_path(self.root, ""))
+
+    def test_the_crop_and_the_candidate_go_side_by_side_in_one_image(self) -> None:
+        crop = BytesIO()
+        Image.new("RGB", (90, 30), (30, 30, 200)).save(crop, format="JPEG")
+        url = side_by_side_data_url(crop.getvalue(), self.root / "museu/obj_1/a.jpg", side=64)
+        image = Image.open(BytesIO(base64.b64decode(url.split(",", 1)[1])))
+        self.assertEqual(image.size, (64 * 2 + 16, 64))
+        self.assertGreater(image.getpixel((72, 32))[0], 240)            # a barra branca ao meio
+        self.assertGreater(image.getpixel((32, 32))[2], 150)            # o recorte (azul) à esquerda
+        self.assertGreater(image.getpixel((64 + 16 + 32, 32))[0], 150)  # a candidata (vermelha) à direita
+        self.assertIsNone(side_by_side_data_url(crop.getvalue(), self.root / "nao_existe.jpg"))
 
     def test_grid_is_a_jpeg_data_url(self) -> None:
         url = grid_data_url([self.root / "museu/obj_1/a.jpg"] * 3, cell=80)
