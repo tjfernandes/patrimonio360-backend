@@ -12813,8 +12813,8 @@ class ChatService:
         report["elapsed_ms"] = round((time.monotonic() - started_at) * 1000, 1)
         report["endpoint"] = getattr(response, "endpoint", None)
         parsed = getattr(response, "parsed_json", None)
-        labels = parsed.get("cartoes") if isinstance(parsed, dict) else None
-        if not isinstance(labels, list):
+        labels = self._preselection_labels(parsed)
+        if labels is None:
             report["error"] = "sem lista de cartões"
             return artifact_results, image_matches, navigation_targets, report
         indices: list[int] = []
@@ -13127,6 +13127,32 @@ class ChatService:
         report["shown_after"] = len(artifacts)
         return artifacts, images, targets, total, has_more, report
 
+    @staticmethod
+    def _preselection_labels(parsed: Any) -> list | None:
+        """A lista de cartões da escolha. A chave pedida é «cartoes», mas o modelo às vezes escreve-a de
+        outra maneira («cartoons» em 3 de 12 escolhas com o AMALIA-S-9B-1226-DPO, 2026-12-07): vale também
+        a lista de uma chave começada por «cart», «card» ou «doc», ou uma lista só com rótulos doc_N."""
+        if not isinstance(parsed, dict):
+            return None
+        labels = parsed.get("cartoes")
+        if isinstance(labels, list):
+            return labels
+        for key, value in parsed.items():
+            if not isinstance(value, list):
+                continue
+            if str(key).strip().lower().startswith(("cart", "card", "doc")):
+                return value
+            if value and all(re.fullmatch(r"\s*\[?doc_?\d{1,3}\]?\s*", str(item), flags=re.IGNORECASE) for item in value):
+                return value
+        return None
+
+    # As frases com que o prompt final apresenta os resultados, que o modelo às vezes copia para a resposta
+    _PROMPT_ECHO_LINE = re.compile(
+        r"(?im)^[ \t]*(?:Encontrámos \d+ resultados? para a pesquisa[^\n]*|Encontrámos esta informação para a pesquisa[^\n]*"
+        r"|Aqui estão os resultados:?|We found \d+ results? for the[^\n]*|We found this information for the search[^\n]*"
+        r"|Here are the results:?|CARTÕES CONFIRMADOS:?|CONFIRMED CARDS:?)[ \t]*\n?"
+    )
+
     def _sanitize_assistant_reply(
         self,
         text: str,
@@ -13134,7 +13160,7 @@ class ChatService:
         docs: list[dict[str, object]] | None = None,
         language: str | None = None,
     ) -> str:
-        cleaned = text or ""
+        cleaned = self._PROMPT_ECHO_LINE.sub("", text or "").lstrip("\n")
         doc_label_map = self._build_doc_label_map(docs or [], language=language)
         if doc_label_map:
             cleaned = self._replace_doc_refs_with_labels(
