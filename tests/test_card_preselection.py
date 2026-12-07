@@ -61,6 +61,18 @@ class TestPreselectCards(_Base):
         request = self._request(message, museum_slug="mnaz", museum_id="mnaz", museum_name="Museu Nacional do Azulejo")
         return asyncio.run(service.handle_message(request))
 
+    def test_the_list_is_read_under_other_spellings_of_the_key(self) -> None:
+        # o modelo escreveu «cartoons» em vez de «cartoes» e a escolha contava como falhada (2026-12-07)
+        read = ChatService._preselection_labels
+        self.assertEqual(read({"o_que_pede": "x", "pede": "várias peças", "cartoons": ["doc_1", "doc_3"]}), ["doc_1", "doc_3"])
+        self.assertEqual(read({"cartões": ["doc_2"]}), ["doc_2"])
+        self.assertEqual(read({"cards": []}), [])
+        self.assertEqual(read({"escolhidos": ["doc_4", "[doc_5]"]}), ["doc_4", "[doc_5]"])
+        self.assertEqual(read({"cartoes": ["doc_1"], "cartoons": ["doc_9"]}), ["doc_1"])
+        self.assertIsNone(read({"o_que_pede": "x", "palavras": ["azul", "barcos"]}))
+        self.assertIsNone(read({"pede": "várias peças"}))
+        self.assertIsNone(read("doc_1"))
+
     def test_preprocess_model_chooses_and_final_model_only_writes(self) -> None:
         llm, pre = _FinalLLM("É a Fuga para o Egipto que veio da Madre de Deus."), _PreLLM({"cartoes": ["doc_5"]})
         service = self._search_service(llm, pre)

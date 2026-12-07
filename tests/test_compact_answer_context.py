@@ -59,6 +59,15 @@ class TestCompactCards(unittest.TestCase):
         self.assertLessEqual(len(description_line), len("    Descrição: ") + 282)
         self.assertTrue(description_line.endswith("…"))
 
+    def test_the_sanitizer_drops_the_prompt_lines_the_model_copies(self) -> None:
+        service = _service()
+        raw = ("Encontrámos 8 resultados para a pesquisa do visitante.\n\nAqui estão os resultados:\n\n"
+               "1. Paisagem – um desenho a lápis.\nEncontrámos estas peças no museu.")
+        self.assertEqual(service._sanitize_assistant_reply(raw, docs=[], language="pt"),
+                         "1. Paisagem – um desenho a lápis.\nEncontrámos estas peças no museu.")
+        self.assertEqual(service._sanitize_assistant_reply("We found 1 result for the search: boats\nIt is a painting.", docs=[], language="en"),
+                         "It is a painting.")
+
     def test_sanitizer_alignment_with_compact_cards(self) -> None:
         service = _service()
         docs = service._artifact_results_as_prompt_docs(_results())
