@@ -5424,6 +5424,24 @@ class ChatService:
         )
         await self._emit_status(status_cb, "status.analyzing_request", language=language)
 
+        # As salvaguardas veem a mensagem antes de tudo o resto: um pedido inseguro tem uma
+        # resposta fixa e não chega à pesquisa nem ao modelo de texto.
+        if requested_format.type == "text":
+            verdict = await self._guard_verdict(payload.message, conversation_id=conversation_id, query_id=query_id)
+            if verdict is not None and not verdict.safe:
+                return await self._answer_smalltalk_fast_path(
+                    payload=payload,
+                    state=state,
+                    conversation_id=conversation_id,
+                    query_id=query_id,
+                    language=language,
+                    requested_format=requested_format,
+                    request_started_at=request_started_at,
+                    status_cb=status_cb,
+                    reply=translate("message.guard_refusal", language),
+                    fast_path="guardrails",
+                )
+
         context_policy = self._derive_context_policy(
             message=payload.message,
             state=state,
@@ -9101,6 +9119,8 @@ class ChatService:
         requested_format: ResponseFormatObject,
         request_started_at: float,
         status_cb: StatusCallback | None,
+        reply: str | None = None,
+        fast_path: str = "smalltalk",
     ) -> ChatMessageResponse:
         """Resposta determinística a saudações (quick win LLM-01).
 
@@ -9108,10 +9128,15 @@ class ChatService:
         rolling summary, evento backend_query com route=llm_only /
         retrieval_mode=none — mas sem qualquer chamada ao LLM. O evento leva
         `fast_path="smalltalk"` e `latency_llm_ms=0` para ser distinguível.
+
+        Com `reply` dado, é esse o texto (a recusa das salvaguardas, com
+        `fast_path="guardrails"`).
         """
         # «obrigado» e «adeus» não se respondem com «Olá!»
         tokens = set(self._fold_query_text(payload.message).split())
-        if tokens & _SMALLTALK_THANKS_WORDS:
+        if reply is not None:
+            pass
+        elif tokens & _SMALLTALK_THANKS_WORDS:
             reply = translate("message.smalltalk_thanks_reply", language)
         elif tokens & _SMALLTALK_BYE_WORDS:
             reply = translate("message.smalltalk_bye_reply", language)
@@ -9139,7 +9164,7 @@ class ChatService:
             query_id=query_id,
             mode="llm_only",
             intent="fallback",
-            fast_path="smalltalk",
+            fast_path=fast_path,
         )
         # Mesma rotação da cache de resultados paginados que a rota llm_only
         # faz (lista vazia): «ver mais» de mensagens antigas continua a
@@ -9207,7 +9232,7 @@ class ChatService:
             status="ok",
             error=None,
             opensearch_query=None,
-            extra={"fast_path": "smalltalk"},
+            extra={"fast_path": fast_path},
         )
         log_event(
             logger,
@@ -9216,7 +9241,7 @@ class ChatService:
             conversation_id=conversation_id,
             query_id=query_id,
             status="ok",
-            fast_path="smalltalk",
+            fast_path=fast_path,
             duration_ms=round(total_ms, 1),
         )
         return ChatMessageResponse(
@@ -9224,7 +9249,7 @@ class ChatService:
             query_id=query_id,
             response_format=requested_format,
             reply=reply,
-            model_hint="deterministic:smalltalk",
+            model_hint=f"deterministic:{fast_path}",
             results_page=results_page,
             results_page_size=results_page_size,
             results_total=results_total,
@@ -9239,6 +9264,23 @@ class ChatService:
                 search_museum_name=payload.museum_name,
             ),
         )
+
+    async def _guard_verdict(self, message: str, *, conversation_id: str, query_id: str):
+        """O veredicto das salvaguardas para a mensagem, ou None quando não há (desligadas, modelo em
+        baixo, resposta que não se lê): sem veredicto o chat segue."""
+        guard = getattr(self, "_guard_service", None)
+        if guard is None:
+            from app.services.guardrails import guard_from_settings
+
+            guard = self._guard_service = guard_from_settings(self.settings) or False
+        if not guard:
+            return None
+        verdict = await guard.classify(message)
+        if verdict is not None:
+            log_event(
+                logger, logging.INFO, "chat.guard", conversation_id=conversation_id, query_id=query_id, **verdict.payload(),
+            )
+        return verdict
 
     def _is_obvious_greeting_or_smalltalk(self, message: str) -> bool:
         """Saudação, agradecimento, despedida ou conversa sem pedido («olá

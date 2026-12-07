@@ -499,15 +499,21 @@ class Settings(BaseSettings):
     # POINT_VERIFY_MIN_SCORE ou hotspot neste panorama (medido 2026-10-28: as escolhas
     # erradas eram decoração do edifício abaixo de 0,6). Sem VLM a responder, o fluxo é o de sempre.
     POINT_VERIFY_ENABLED: bool = False
-    # o modelo de visão do deploy/vlm/amalia_vlm.sh (Qwen3-VL-8B na :8005), que serve também o varrimento
-    # offline de objetos (tools/apontar) e as outras ferramentas offline; não é usado no chat
+    # o modelo de visão do deploy/vlm/amalia_vlm.sh (AMALIA-VL na :8005 desde 2026-12-07); não é usado no chat
     POINT_VERIFY_BASE_URL: str = "http://127.0.0.1:8005/v1"
-    POINT_VERIFY_MODEL: str = "Qwen/Qwen3-VL-8B-Instruct-FP8"
+    POINT_VERIFY_MODEL: str = "amalia-llm/AMALIA-VL-DPO"
     POINT_VERIFY_API_KEY: str = ""
     POINT_VERIFY_TIMEOUT_SECONDS: float = 6.0
     POINT_VERIFY_TOP_K: int = 3
     POINT_VERIFY_MIN_SCORE: float = 0.60
     POINT_VERIFY_MIN_CONFIDENCE: float = 0.6
+    # As salvaguardas do chat (app/services/guardrails.py): o AMALIAGuard vê a mensagem do visitante antes de
+    # tudo o resto, e uma mensagem insegura tem uma resposta fixa. GUARD_BASE_URL vazio = sem salvaguardas;
+    # em produção é http://127.0.0.1:8006/v1 (deploy/guard/amalia_guard.sh). Sem resposta do modelo, o chat segue.
+    GUARD_BASE_URL: str = ""
+    GUARD_MODEL: str = "amalia-llm/amaliaguard-4b"
+    GUARD_API_KEY: str = ""
+    GUARD_TIMEOUT_SECONDS: float = 2.0
     # «Ver na tour» vale também para as peças sem hotspot que a indexação offline
     # localizou num panorama (poi_tours/panorama-objects-<museu>.json). Só as
     # localizações definitivas: confirmadas pelo VLM ou por hotspot, ou aceites

@@ -133,6 +133,10 @@ _TRANSLATIONS: dict[str, dict[ChatLanguage, TranslationValue]] = {
         "pt": "Até à próxima! Boa visita.",
         "en": "See you next time! Enjoy the tour.",
     },
+    "message.guard_refusal": {
+        "pt": "Não posso ajudar com esse pedido. Posso ajudar com a visita e com as peças do museu.",
+        "en": "I can't help with that request. I can help with the visit and with the museum's objects.",
+    },
     "message.tour_location_unknown": {
         "pt": (
             "Ainda não sei em que ponto da visita está: a visita virtual não me indicou a sua posição. "

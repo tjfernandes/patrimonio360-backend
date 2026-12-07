@@ -9,7 +9,8 @@
 #   3. o uvicorn da porta 8001, e com ele o SAM 3, os embedders e o ditado,
 #      que vivem dentro do processo;
 #   4. o LLM local (vLLM na 8004), pelo deploy/llm/amalia_llm.sh --stop;
-#   5. o modelo de visão do apontar (vLLM na 8005), pelo deploy/vlm/amalia_vlm.sh --stop.
+#   5. o modelo de visão do apontar (vLLM na 8005), pelo deploy/vlm/amalia_vlm.sh --stop;
+#   6. as salvaguardas do chat (vLLM na 8006), pelo deploy/guard/amalia_guard.sh --stop.
 #
 # Não mexe no nginx do VPS nem em instâncias de teste noutros portos: lista-as
 # no fim.
@@ -31,6 +32,7 @@ set -u
 BACKEND="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 LLM_SCRIPT="$BACKEND/deploy/llm/amalia_llm.sh"
 VLM_SCRIPT="$BACKEND/deploy/vlm/amalia_vlm.sh"
+GUARD_SCRIPT="$BACKEND/deploy/guard/amalia_guard.sh"
 PORTO_BACKEND=8001
 PORTO_VPS=8001
 PADRAO_VIGILANTE="amalia_online\.sh"
@@ -135,6 +137,16 @@ elif [ -x "$VLM_SCRIPT" ]; then
   fi
 else
   para "modelo de visão (vLLM :8005)" "$PADRAO_LLM.*--port 8005" 20 || falhas=$((falhas + 1))
+fi
+
+# as salvaguardas só servem o chat: com o backend em baixo saem sempre
+if [ "$SIMULAR" = 1 ]; then
+  para "salvaguardas (vLLM :8006)" "$PADRAO_LLM.*--port 8006" 0
+else
+  [ -x "$GUARD_SCRIPT" ] && "$GUARD_SCRIPT" --stop | sed 's/^/  salvaguardas: /'
+  if [ -n "$(pids "$PADRAO_LLM.*--port 8006")" ]; then
+    para "salvaguardas (vLLM :8006)" "$PADRAO_LLM.*--port 8006" 20 || falhas=$((falhas + 1))
+  fi
 fi
 
 # o que fica de pé (instâncias de teste, os vLLM mantidos com --manter-llm/--manter-vlm), só para informação
