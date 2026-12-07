@@ -377,7 +377,7 @@ class TestAuthorOnlyNewAnswer(_WithStoredSearch):
         prompt = writer.prompts[0]
         self.assertIn("fala de todas as peças dos cartões", prompt)
         self.assertIn("LISTA A ESCREVER", prompt)
-        self.assertIn("PERGUNTA: Mostra-me obras de Gregório Lopes.", prompt)
+        self.assertTrue(prompt.endswith("citando as peças pelo título: Mostra-me obras de Gregório Lopes."))
         for number in range(1, 9):
             self.assertIn(f"Título: Peça l{number} ", prompt)
         self.assertNotIn("Peça o1", prompt)
