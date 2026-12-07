@@ -10,7 +10,8 @@ varrimento offline de objetos (`tools/apontar`) e as outras ferramentas offline 
 
 Medido com a versão da AMÁLIA que está em produção, `carminho/AMALIA-9B-50-DPO`. A versão nova
 (`amalia-llm/AMALIA-S-9B-1226-DPO`, com ferramentas) ainda não estava acessível; quando estiver, repete-se a medição
-com os mesmos scripts.
+com os mesmos scripts. Ficou acessível e entrou em produção a 2026-12-07: a medição está em
+`docs/modelo-novo-da-amalia.md`.
 
 ## O que saiu
 

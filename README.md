@@ -15,7 +15,7 @@ browser
   └─► nginx no VPS, https://patrimonio360.webredirect.org:8081
         └─► túnel SSH inverso (autossh): VPS 127.0.0.1:8001 → esta máquina 127.0.0.1:8001
               └─► uvicorn app.main:app em 127.0.0.1:8001 (WSL Ubuntu 24.04, conda visitas_virtuais)
-                    ├─► vLLM local em 127.0.0.1:8004: carminho/AMALIA-9B-50-DPO (conda hbim-llm)
+                    ├─► vLLM local em 127.0.0.1:8004: amalia-llm/AMALIA-S-9B-1226-DPO (conda hbim-llm)
                     │     └─ se falhar: a API remota em LLM_FALLBACK_BASE_URL
                     └─► OpenSearch em https://patrimonio360.webredirect.org:9201 (índices v4)
 ```
