@@ -97,17 +97,25 @@ class _Logger:
         self.events.append(event)
 
 
-def not_a_listing(message: str):
-    """A resposta de um modelo falso à primeira pergunta das listagens do acervo («Que resposta espera o
-    visitante?»): «A», peças do museu, que deixa o pedido seguir para a pesquisa. None se `message` for
-    outro pedido. As listagens fazem-se sempre; os testes da pesquisa não as contam nos pedidos ao modelo."""
-    if "Que resposta espera o visitante?" not in str(message):
+def no_function(message: str):
+    """A resposta de um modelo falso à escolha da função (app/services/function_calls.py): um texto sem
+    chamada, que deixa o pedido seguir para a pesquisa. None se `message` for outro pedido. A escolha
+    faz-se a cada mensagem de texto; os testes da pesquisa não a contam nos pedidos ao modelo."""
+    from app.services.function_calls import CHOICE_MARKER
+
+    if CHOICE_MARKER not in str(message):
         return None
     from app.schemas.chat import ResponseFormatObject
     from app.services.llm_service import LLMResponse
 
-    return LLMResponse(text='{"resposta": "A"}', model="pre", response_format=ResponseFormatObject(type="json_object"),
-                       parsed_json={"resposta": "A"}, finish_reason="stop")
+    return LLMResponse(text="(sem função)", model="pre", response_format=ResponseFormatObject(type="text"),
+                       parsed_json=None, finish_reason="stop")
+
+
+def function_call_text(function: str, /, **args) -> str:
+    """Uma chamada como o modelo a escreve."""
+    fields = "".join(f"<parameter={key}>\n{value}\n</parameter>\n" for key, value in args.items())
+    return f"<tool_call>\n<function={function}>\n{fields}</function>\n</tool_call>"
 
 
 def is_request_reading(message: str) -> bool:
@@ -116,8 +124,8 @@ def is_request_reading(message: str) -> bool:
 
 
 def beside_the_search(message: str):
-    """A resposta de um modelo falso às perguntas que se fazem a cada mensagem, antes da pesquisa: a das
-    listagens (ver `not_a_listing`) e a leitura do pedido, a que responde com um JSON sem leitura (o seguimento
+    """A resposta de um modelo falso às perguntas que se fazem a cada mensagem, antes da pesquisa: a escolha
+    da função (ver `no_function`) e a leitura do pedido, a que responde com um JSON sem leitura (o seguimento
     fica com as regras). None se `message` for outro pedido. Os testes da pesquisa não as contam nos pedidos
     ao modelo."""
     if is_request_reading(message):
@@ -126,7 +134,7 @@ def beside_the_search(message: str):
 
         return LLMResponse(text="{}", model="pre", response_format=ResponseFormatObject(type="json_object"),
                            parsed_json={}, finish_reason="stop")
-    return not_a_listing(message)
+    return no_function(message)
 
 
 def without_draft(service):

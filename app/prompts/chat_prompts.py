@@ -351,20 +351,30 @@ def answer_list_plan(retrieval_context: str, language: str | None = None) -> str
 
 
 def _card_summary_prompt(*, user_message: str | None, card: str, language: str | None) -> str:
-    """O texto do cartão de uma peça: o que a peça é e, quando o pedido pergunta por uma
-    coisa que a ficha responde, o que a ficha diz. Sem exemplos com objetos: o modelo copiava-os."""
+    """O texto do cartão de uma peça: a resposta ao pedido do visitante quanto a essa peça, só com o que a
+    ficha dela diz; quando a ficha não diz nada do que foi pedido, o que a peça é. Sem exemplos com objetos:
+    o modelo copiava-os. Medido a 2026-12-07 (scripts/medir_frases_dos_cartoes.py): a frase diz a coisa pedida
+    em 72 de 74 peças cuja ficha a tem (38 com a redação anterior, que só dizia o que a peça é). Uma frase mais
+    apertada («só dizes que a peça tem uma coisa pedida quando a ficha a nomeia») duplicou as invenções; quem
+    as trava é o serviço, que confere a frase com a ficha (`_asked_words_without_record`)."""
     if _normalize_language(language) == "en":
         asked = f"The visitor asked:\n«{user_message}»\n\n" if user_message else ""
+        what = (
+            "answer the visitor's request as far as this object goes, saying what the record has about what was asked for, "
+            if user_message else "say briefly what the object is, "
+        )
         about_request = (
             "When the request asks for something specific that the record answers (who made it, when, what it is made "
-            "of, what kind of object it is), say what the record says, even when it is not what was asked for. "
+            "of, what kind of object it is), say what the record says, even when it is not what was asked for. When the "
+            "record says nothing about what was asked for, do not say the object has it and do not say it lacks it: "
+            "just say briefly what the object is. "
             if user_message else ""
         )
         return split_at(
             (
                 f"You are the pre-processor of a museum guide. {asked}"
                 "Below is the record of one of the objects the visitor will be shown. Write the text that goes on the card "
-                "of that object: say briefly what the object is, in one or two short sentences, at most 20 words in all, in "
+                f"of that object: {what}in one or two short sentences, at most 25 words in all, in "
                 f"English, using only what is in the record. {about_request}"
                 "Do not repeat the title, do not give the inventory number and do not mention the virtual tour or rooms. "
                 "Plain text, no bold and no lists.\n"
@@ -374,16 +384,21 @@ def _card_summary_prompt(*, user_message: str | None, card: str, language: str |
             "RECORD:\n",
         )
     asked = f"O visitante pediu:\n«{user_message}»\n\n" if user_message else ""
+    what = (
+        "responde ao pedido do visitante quanto a esta peça, com o que a ficha tem sobre o que ele pediu, "
+        if user_message else "diz brevemente o que a peça é, "
+    )
     about_request = (
         "Quando o pedido pergunta por uma coisa concreta que a ficha responde (quem a fez, de quando é, de que é feita, "
-        "que tipo de peça é), diz o que a ficha diz, mesmo quando não é o que foi pedido. "
+        "que tipo de peça é), diz o que a ficha diz, mesmo quando não é o que foi pedido. Quando a ficha não diz nada "
+        "do que foi pedido, não digas que a peça o tem nem que não o tem: diz só, brevemente, o que a peça é. "
         if user_message else ""
     )
     return split_at(
         (
             f"És o pré-processador de um guia de museu. {asked}"
             "Abaixo está a ficha de uma das peças que lhe vão ser mostradas. Escreve o texto que vai no cartão dessa peça: "
-            "diz brevemente o que a peça é, em uma ou duas frases curtas, com no máximo 20 palavras ao todo, em português "
+            f"{what}em uma ou duas frases curtas, com no máximo 25 palavras ao todo, em português "
             f"de Portugal, só com o que está na ficha. {about_request}"
             "Não repitas o título, não digas o número de inventário e não fales da visita virtual nem de salas. Escreve "
             "como se escreve em Portugal, com o verbo conjugado («que representa», «que mostra») e nunca com o gerúndio "
@@ -397,8 +412,8 @@ def _card_summary_prompt(*, user_message: str | None, card: str, language: str |
 
 
 def build_draft_sentence_prompt(*, user_message: str | None, card: str, language: str | None = None) -> str:
-    """O texto do cartão de uma peça, só com a ficha dela (`card`, um cartão compacto).
-    `user_message` None: sem o pedido (pergunta pelo aspeto, com o aspeto no cartão)."""
+    """O texto do cartão de uma peça, só com a ficha dela (`card`, um cartão compacto): responde ao pedido
+    quanto a essa peça. `user_message` None: sem pedido, diz só o que a peça é."""
     return _card_summary_prompt(user_message=user_message, card=card, language=language)
 
 

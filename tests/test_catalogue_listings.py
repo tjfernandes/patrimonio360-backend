@@ -1,7 +1,8 @@
 """Listagens do acervo: «que autores há?», «que tipos de peças tem o museu?».
 
-O modelo de pré-processamento aqui é um guião; a redação dos dois prompts mede-se
-com o modelo real (tests/listing_request_cases.py).
+Quem diz que um pedido é uma listagem é a escolha da função (list_values, app/services/function_calls.py).
+O modelo de pré-processamento aqui é um guião; a redação das funções mede-se com o modelo real
+(scripts/medir_funcoes.py, com os casos de tests/listing_request_cases.py).
 
     python -m unittest tests.test_catalogue_listings
 """
@@ -12,25 +13,24 @@ import unittest
 from types import SimpleNamespace
 
 from app.core.config import Settings
-from app.prompts.query_planner_prompts import PREPROCESS_SYSTEM, build_listing_guard_prompt, build_listing_request_prompt
+from app.services import function_calls
 from app.services.catalogue_analytics import LISTING_FACETS, mentions_tour_scope
 from app.services.opensearch_client import OpenSearchGateway
-from tests.test_tour_location import _Base, _RouterCalled
+from tests.test_tour_location import _Base, _RouterCalled, function_call_text
 
 
 class _Preprocess:
-    """Responde às duas perguntas das listagens pelo que o teste dita."""
+    """Responde à escolha da função com a listagem que o teste dita (o valor de `field`), ou com o texto dado."""
 
-    def __init__(self, resposta: str = "A", geral: str = "sim") -> None:
-        self.resposta, self.geral, self.asked = resposta, geral, []
+    def __init__(self, field: str | None = None, *, text: str | None = None) -> None:
+        self.text = text if text is not None else function_call_text("list_values", field=field)
+        self.asked, self.tools = [], None
 
-    async def generate(self, *, message, **_kwargs):
-        if "Que resposta espera o visitante?" in message:
-            self.asked.append("resposta")
-            return SimpleNamespace(parsed_json={"resposta": self.resposta})
-        if "sem dizer nenhuma em concreto?" in message:
-            self.asked.append("geral")
-            return SimpleNamespace(parsed_json={"o_que_pede": "…", "geral": self.geral})
+    async def generate(self, *, message, **kwargs):
+        if function_calls.CHOICE_MARKER in str(message):
+            self.asked.append("funcao")
+            self.tools = kwargs.get("tools")
+            return SimpleNamespace(text=self.text)
         raise _RouterCalled("outra chamada ao modelo")
 
 
@@ -83,89 +83,96 @@ class TestListings(_Base):
         return asyncio.run(service.handle_message(self._request(message, **kwargs)))
 
     def test_creators(self) -> None:
-        preprocess = _Preprocess("B")
+        preprocess = _Preprocess("authors")
         service = self._service_with(preprocess)
         response = self._ask(service, "Que autores há neste museu?")
         self.assertEqual(response.reply, "Nas fichas do museu há 451 autores identificados; 2014 das 3658 peças têm autor indicado. "
                                          "Os 2 com mais peças: Gonçalves, Nuno (12), Lopes, Gregório (9).")
         self.assertEqual(response.artifact_results, [])
-        self.assertEqual(preprocess.asked, ["resposta", "geral"])
+        self.assertEqual(preprocess.asked, ["funcao"])
+        # os tipos de peça que o modelo pode escolher são as categorias deste museu
+        self.assertEqual(preprocess.tools[0]["function"]["parameters"]["properties"]["type"]["enum"], ["pintura", "escultura", "ourivesaria"])
         call = service.opensearch_gateway.facet_calls[-1]
         self.assertEqual((call["field"], call["in_tour"], call["category"]), ("creator_ids", False, None))
 
     def test_categories_in_the_tour(self) -> None:
-        service = self._service_with(_Preprocess("C"))
+        service = self._service_with(_Preprocess("types"))
         response = self._ask(service, "Que tipos de peças há nesta visita?")
         self.assertEqual(response.reply, "As peças desta visita virtual dividem-se por 3 categorias: Pintura (1465), Escultura (299), Ourivesaria (294).")
         self.assertTrue(service.opensearch_gateway.facet_calls[-1]["in_tour"])
 
     def test_materials_techniques_and_places(self) -> None:
-        for letra, mensagem, comeco in (
-            ("D", "Que materiais existem?", "O material ou suporte está indicado em 2014 das 3658 fichas do museu, pelas palavras do catálogo. Os 2 mais frequentes: Madeira de carvalho (174), Tela (168)."),
-            ("E", "Que técnicas existem?", "A técnica está indicada em 2014 das 3658 fichas do museu, pelas palavras do catálogo (2 formas diferentes). As 2 mais frequentes: Pintura a óleo (254), Buril (113)."),
+        for campo, mensagem, comeco in (
+            ("materials", "Que materiais existem?", "O material ou suporte está indicado em 2014 das 3658 fichas do museu, pelas palavras do catálogo. Os 2 mais frequentes: Madeira de carvalho (174), Tela (168)."),
+            ("techniques", "Que técnicas existem?", "A técnica está indicada em 2014 das 3658 fichas do museu, pelas palavras do catálogo (2 formas diferentes). As 2 mais frequentes: Pintura a óleo (254), Buril (113)."),
             # «países» não é o valor «Países Baixos»: só a frase inteira conta
-            ("F", "De que países são as peças deste museu?", "O local de fabrico está indicado em 2014 das 3658 fichas do museu. Os 3 mais frequentes: Portugal (238), Japão (12), Países Baixos (4)."),
+            ("origins", "De que países são as peças deste museu?", "O local de fabrico está indicado em 2014 das 3658 fichas do museu. Os 3 mais frequentes: Portugal (238), Japão (12), Países Baixos (4)."),
         ):
-            response = self._ask(self._service_with(_Preprocess(letra)), mensagem)
+            response = self._ask(self._service_with(_Preprocess(campo)), mensagem)
             self.assertEqual(response.reply, comeco)
 
     def test_styles_are_not_in_the_records(self) -> None:
-        service = self._service_with(_Preprocess("H"))
+        service = self._service_with(_Preprocess("styles"))
         response = self._ask(service, "Que estilos existem neste museu?")
         self.assertIn("não registam o estilo das peças", response.reply)
-        self.assertEqual(service.opensearch_gateway.facet_calls, [])
+        self.assertEqual(self._listed(service), [])
 
     def test_centuries_use_the_analytics_count(self) -> None:
-        service = self._service_with(_Preprocess("G"))
+        service = self._service_with(_Preprocess("periods"))
         response = self._ask(service, "Que épocas estão representadas?")
         self.assertIn("Por século: XVIII 30, XIX 60.", response.reply)
         self.assertTrue(service.opensearch_gateway.artifact_calls[-1]["centuries"])
 
     def test_a_category_named_in_the_message_limits_the_listing(self) -> None:
-        service = self._service_with(_Preprocess("B"))
+        service = self._service_with(_Preprocess("authors"))
         response = self._ask(service, "que autores de pintura há?")
         self.assertTrue(response.reply.startswith("Nas fichas de Pintura do museu há 451 autores identificados"))
         self.assertEqual(service.opensearch_gateway.facet_calls[-1]["category"], "pintura")
 
-    def test_the_guard_sends_named_things_to_the_search(self) -> None:
-        preprocess = _Preprocess("D", geral="não")
+    @staticmethod
+    def _listed(service) -> list[str]:
+        """Os campos que se agregaram para listar (a lista das categorias do museu pede-se sempre)."""
+        return [call["field"] for call in service.opensearch_gateway.facet_calls if not (call["field"] == "category" and call.get("size") == 60)]
+
+    def test_a_search_is_not_a_listing(self) -> None:
+        preprocess = _Preprocess(text=function_call_text("search_artworks", type="escultura", material="madeira", query="esculturas em madeira"))
         service = self._service_with(preprocess)
         with self.assertRaises(_RouterCalled):
             self._ask(service, "Há esculturas em madeira?")
-        self.assertEqual(preprocess.asked, ["resposta", "geral"])
-        self.assertEqual(service.opensearch_gateway.facet_calls, [])
-
-    def test_pieces_are_not_listings_and_the_guard_is_not_asked(self) -> None:
-        preprocess = _Preprocess("A")
-        with self.assertRaises(_RouterCalled):
-            self._ask(self._service_with(preprocess), "Que obras de Gregório Lopes há?")
-        self.assertEqual(preprocess.asked, ["resposta"])
+        self.assertEqual(preprocess.asked, ["funcao"])
+        self.assertEqual(self._listed(service), [])
 
     def test_a_value_of_the_list_in_the_message_goes_to_the_search(self) -> None:
         # o modelo deixou passar; a mensagem diz um dos locais que a lista teria
         with self.assertRaises(_RouterCalled):
-            self._ask(self._service_with(_Preprocess("F")), "Que peças vieram do Japão?")
+            self._ask(self._service_with(_Preprocess("origins")), "Que peças vieram do Japão?")
         with self.assertRaises(_RouterCalled):
-            self._ask(self._service_with(_Preprocess("D")), "Tens esculturas de madeira?")
+            self._ask(self._service_with(_Preprocess("materials")), "Tens esculturas de madeira?")
         # «seda» não é a primeira palavra de nenhum valor, mas aparece em cinco técnicas
         with self.assertRaises(_RouterCalled):
-            self._ask(self._service_with(_Preprocess("D")), "Que peças de seda há?")
+            self._ask(self._service_with(_Preprocess("materials")), "Que peças de seda há?")
         with self.assertRaises(_RouterCalled):
-            self._ask(self._service_with(_Preprocess("B")), "Há obras de Gregório Lopes?")
+            self._ask(self._service_with(_Preprocess("authors")), "Há obras de Gregório Lopes?")
 
     def test_a_century_in_the_message_goes_to_the_search(self) -> None:
-        service = self._service_with(_Preprocess("G"))
+        service = self._service_with(_Preprocess("periods"))
         with self.assertRaises(_RouterCalled):
             self._ask(service, "Tens peças do século XIX?")
         self.assertEqual(service.opensearch_gateway.artifact_calls, [])
 
-    def test_an_answer_outside_the_letters_goes_to_the_search(self) -> None:
-        for resposta in ("I", "", "Z"):
+    def test_an_answer_that_is_not_a_listing_goes_to_the_search(self) -> None:
+        for text in ("Há vários autores.", function_call_text("list_values", field="cores"), function_call_text("listar", field="authors"), ""):
             with self.assertRaises(_RouterCalled):
-                self._ask(self._service_with(_Preprocess(resposta)), "Que autores há neste museu?")
+                self._ask(self._service_with(_Preprocess(text=text)), "Que autores há neste museu?")
+
+    def test_a_follow_up_is_not_a_listing(self) -> None:
+        service = self._service_with(_Preprocess("materials"))
+        with self.assertRaises(_RouterCalled):
+            self._ask(service, "De que materiais são feitas?", metadata={"session_id": "s1", "selected_artifact": {"artifact_id": "a-1"}})
+        self.assertEqual(self._listed(service), [])
 
     def test_earlier_fast_paths_come_first(self) -> None:
-        preprocess = _Preprocess("B")
+        preprocess = _Preprocess("authors")
         service = self._service_with(preprocess)
         self._ask(service, "que autor tem mais obras no museu?")   # analítica por regras
         self.assertEqual(preprocess.asked, [])
@@ -226,25 +233,9 @@ class TestGateway(unittest.TestCase):
 class TestMeasuredWording(unittest.TestCase):
     """A redação foi medida; estes testes avisam quem lhe mexer."""
 
-    def test_request_prompt(self) -> None:
-        prompt = build_listing_request_prompt(message="Que autores há?")
-        # a pergunta e as opções vão na mensagem de sistema; a do utilizador é só a mensagem do visitante,
-        # sem o nome do museu: com ele, a decisão do modelo mudava de museu para museu
-        self.assertEqual(prompt.user, "Mensagem de um visitante do museu:\n«Que autores há?»")
-        self.assertTrue(prompt.system.startswith(PREPROCESS_SYSTEM + "\n\nQue resposta espera o visitante?\n"))
-        self.assertIn("A) peças do museu (uma ou várias), ou informação sobre uma peça\n", prompt)
-        self.assertIn("F) os locais ou países de onde as peças do museu vêm\n", prompt)
-        # antes da letra, o que a mensagem pede: sem isso a AMÁLIA escolhia a primeira opção em quase tudo
-        self.assertTrue(prompt.system.endswith(
-            'I) outra coisa\nResponde só com JSON: {"o_que_pede": "em poucas palavras, o que a mensagem pede", "resposta": "A" a "I"}'))
+    def test_the_listing_fields_are_the_facets(self) -> None:
+        self.assertEqual(sorted(function_calls.LISTING_LETTERS.values()), list("BCDEFGH"))
         self.assertEqual(sorted(LISTING_FACETS), list("BCDEFGH"))
-
-    def test_guard_prompt(self) -> None:
-        prompt = build_listing_guard_prompt(message="Há esculturas em madeira?")
-        self.assertEqual(prompt.user, "Mensagem de um visitante do museu:\n«Há esculturas em madeira?»")
-        self.assertIn("que coisas existem no museu (que autores, que tipos de peças, que materiais", prompt.system)
-        self.assertIn("Responde «não» se a mensagem diz uma coisa concreta", prompt.system)
-        self.assertTrue(prompt.system.endswith('"geral": "sim" ou "não"}'))
 
     def test_tour_scope(self) -> None:
         self.assertTrue(mentions_tour_scope("Que tipos de peças há nesta visita?"))

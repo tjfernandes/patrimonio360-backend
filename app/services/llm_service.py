@@ -190,6 +190,7 @@ class LLMService:
         model_override: str | None = None,
         max_tokens: int | None = None,
         step: str | None = None,
+        tools: list[dict[str, Any]] | None = None,
     ) -> LLMResponse:
         # `step` é só o nome do passo nos logs (ex.: "leitura_do_pedido")
         message, system_prompt = split_prompt(message, system_prompt)
@@ -200,6 +201,15 @@ class LLMService:
             model_override=model_override,
             max_tokens=max_tokens,
         )
+        if tools:
+            # As funções vão no formato do próprio modelo (o template põe-nas na mensagem de sistema) e a
+            # chamada volta como texto: `tool_choice="none"` porque o servidor não corre com leitor de
+            # chamadas, e os símbolos especiais ficam (`<function=`, `<parameter=` são símbolos do modelo).
+            payload.pop("response_format", None)
+            payload.update(
+                tools=tools, tool_choice="none", temperature=self.settings.LLM_TEMPERATURE_JSON,
+                extra_body={"skip_special_tokens": False},
+            )
         system_content = (system_prompt or "").strip()
 
         started_at = time.perf_counter()

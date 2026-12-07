@@ -14,8 +14,10 @@ no ramo com-qwen-2026-12-05.
 Conta, por variante: tempo de resposta, texto enviado por streaming igual ao final, texto com lista ou
 negrito, cartões com frase (do modelo ou da ficha), tamanho das frases, frases que repetem o título ou dizem
 o n.º de inventário, frases com gerúndio que a ficha não tem (como ficam e como o modelo as escreveu), e
-frases com palavras ou números que a ficha que o modelo viu não tem (candidatas a invenção, para ver à mão: --guardar escreve-as todas). Não escreve nos
-registos de produção.
+frases com palavras ou números que a ficha que o modelo viu não tem (candidatas a invenção, para ver à mão: --guardar escreve-as todas). Nos casos
+com «grupos» (as coisas que o pedido nomeia, tests/visual_answer_cases.py) conta também as fichas que dizem uma
+coisa pedida, as frases dessas peças que a dizem (a frase responde ao pedido) e as frases que dizem uma coisa
+pedida sem a ficha a dizer. Não escreve nos registos de produção.
 """
 import asyncio, json, os, re, sys, time
 from types import SimpleNamespace
@@ -203,7 +205,9 @@ async def medir(nome, extra, lista, grupo, registo):
                     ficha = prompt.split(marca, 1)[1]
                     com_pedido = "«" in prompt.split(marca, 1)[0]
                     escrito = (feito.parsed_json or {}).get("frase") if isinstance(feito.parsed_json, dict) else None
-                    vistos[ficha] = {"com_pedido": com_pedido, "escrito": escrito}
+                    # a mesma ficha duas vezes: a frase foi refeita sem o pedido (dizia o que a ficha não tem)
+                    vistos[ficha] = {"com_pedido": com_pedido, "escrito": escrito, "refeita": ficha in vistos,
+                                     "primeira": vistos[ficha]["escrito"] if ficha in vistos else None}
                 elif "FICHAS:\n" in prompt or "RECORDS:\n" in prompt:
                     abertura_vista = (feito.parsed_json or {}).get("abertura") if isinstance(feito.parsed_json, dict) else None
             cartoes = []
@@ -224,6 +228,10 @@ async def medir(nome, extra, lista, grupo, registo):
                     "repete_titulo": bool(frase and cartao.title and len(fold(cartao.title)) >= 6 and fold(frase).startswith(fold(cartao.title))),
                     "diz_inventario": bool(frase and inventario and fold(inventario) in fold(frase)),
                     "visita": bool(frase and VISITA.search(frase)),
+                    "refeita": bool(vistos.get(ficha, {}).get("refeita")), "primeira": vistos.get(ficha, {}).get("primeira"),
+                    # as coisas que o pedido nomeia: as que a ficha diz e as que a frase diz
+                    "pedido_na_ficha": [g for g, rx in (caso.get("grupos") or {}).items() if re.search(rx, fold(ficha))],
+                    "pedido_na_frase": [g for g, rx in (caso.get("grupos") or {}).items() if re.search(rx, fold(frase or ""))],
                 })
             visto_stream = "".join(enviado)
             registo.append({
@@ -259,6 +267,10 @@ def resumo(nome, grupo, registo):
           f" · falam da visita {sum(c['visita'] for c in frases)} · com gerúndio que a ficha não tem {sum(bool(c['gerundios']) for c in frases)}"
           f" (como o modelo as escreveu: {sum(bool(c['gerundios_do_modelo']) for c in frases)})"
           f" · com palavras que a ficha não tem {sum(bool(c['novas']) for c in frases)}")
+    com_pedido = [c for c in frases if c.get("pedido_na_ficha")]
+    print(f"{'':15} frases refeitas sem o pedido {sum(c['refeita'] for c in frases)} · fichas que dizem uma coisa pedida {len(com_pedido)}"
+          f" · a frase diz-a em {sum(bool(set(c['pedido_na_ficha']) & set(c['pedido_na_frase'])) for c in com_pedido)}"
+          f" · frases que dizem uma coisa pedida sem a ficha a dizer {sum(bool(set(c['pedido_na_frase']) - set(c['pedido_na_ficha'])) for c in frases)}")
 
 
 async def principal():
