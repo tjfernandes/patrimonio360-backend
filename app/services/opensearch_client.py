@@ -3451,6 +3451,35 @@ class OpenSearchGateway:
             clauses=clauses,
         )
 
+    def _artifact_ids_with_text_sync(self, *, museum_id: str, text: str, fields: list[str], size: int) -> list[str]:
+        """As peças do museu cujas fichas têm este texto num destes campos: as palavras seguidas, como foram
+        escritas («D. Sebastião», «Adoração dos Magos»); se nenhuma ficha as tem assim, todas as palavras por
+        qualquer ordem. É um filtro, não uma ordenação: a ordem é a do índice."""
+        client = self._ensure_client()
+
+        def ids(query: dict[str, Any]) -> list[str]:
+            response = client.search(
+                index=self.settings.OPENSEARCH_INDEX_ARTIFACT,
+                body={"size": size, "_source": False, "query": {"bool": {"filter": [{"term": {"museum_id": museum_id}}, query]}}},
+            )
+            return [str(hit["_id"]) for hit in (response.get("hits") or {}).get("hits") or []]
+
+        return ids({"multi_match": {"query": text, "fields": fields, "type": "phrase"}}) or ids(
+            {"multi_match": {"query": text, "fields": fields, "operator": "and"}}
+        )
+
+    async def artifact_ids_with_text(self, *, museum_id: str, text: str, fields: list[str], size: int = 5000) -> list[str]:
+        return await self._to_thread_logged(
+            "opensearch.artifact_ids_with_text",
+            self._artifact_ids_with_text_sync,
+            log_fields={"museum_id": museum_id, "fields": len(fields)},
+            result_size=len,
+            museum_id=museum_id,
+            text=text,
+            fields=fields,
+            size=size,
+        )
+
     def _aggregate_enriched_facet_sync(self, *, museum_id: str, field: str, in_tour: bool, category: str | None, size: int) -> dict[str, Any]:
         """Como _aggregate_facet_sync, mas sobre um campo enriquecido: valores já
         normalizados («prata», «madeira»), com contagem."""

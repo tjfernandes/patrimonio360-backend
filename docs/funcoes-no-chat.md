@@ -8,7 +8,8 @@ responder ao pedido quanto a essa peça.
 
 1. **Escolha da função** (`app/services/function_calls.py`, passo `escolha_da_funcao`). Um pedido ao
    modelo, com sete funções: `search_artworks`, `count_artworks`, `list_values`, `get_artwork`,
-   `plan_route`, `museum_info`, `small_talk`. Substitui os dois pedidos que reconheciam as listagens do
+   `plan_route`, `museum_info`, `small_talk` (desde a ronda seguinte são oito, com `explain_term`:
+   `docs/filtros-das-funcoes.md`). Substitui os dois pedidos que reconheciam as listagens do
    acervo. Faz-se depois das regras (onde estou, salas, contagens, saudações) e da leitura do pedido,
    e só em mensagens de texto sem peça selecionada.
 2. **O modelo propõe, o backend confere.** Nada na geração obriga o modelo a respeitar os valores
@@ -38,8 +39,9 @@ responder ao pedido quanto a essa peça.
 
 ## O que não se usa
 
-- Os campos `author`, `century`, `material` e `in_tour_only` ficam no registo (`chat.function_choice`),
-  mas a pesquisa continua a ler o autor, o século e «nesta visita» pelas regras que já tinha.
+- Os campos `century` e `in_tour_only` ficam no registo (`chat.function_choice`): a pesquisa continua a
+  ler o século e «nesta visita» pelas regras que já tinha. O material, o autor, o título e o número de
+  inventário passaram a filtrar a pesquisa na ronda seguinte (`docs/filtros-das-funcoes.md`).
 - «Fora do tema» (`small_talk` com `off_topic`): com mensagens reais o modelo disse-o de «O que é um
   biombo?» e de «Quem foi D. Sebastião?». Não há palavra que o confirme; essas mensagens seguem para a
   pesquisa, como antes.

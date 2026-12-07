@@ -20,7 +20,7 @@ CATEGORIES = ["pintura", "desenho", "escultura", "mobiliario", "texteis"]
 
 
 class TestTools(unittest.TestCase):
-    def test_seven_functions_with_english_names(self) -> None:
+    def test_eight_functions_with_english_names(self) -> None:
         tools = build_tools(CATEGORIES)
         self.assertEqual([tool["function"]["name"] for tool in tools], list(function_calls.NAMES))
         search = tools[0]["function"]["parameters"]
@@ -30,6 +30,13 @@ class TestTools(unittest.TestCase):
         self.assertIn("«pinturas» ou «quadros» → pintura", search["properties"]["type"]["description"])
         self.assertIn("nunca se escolhe o tipo mais parecido", search["properties"]["type"]["description"])
         self.assertEqual(tools[2]["function"]["parameters"]["properties"]["field"]["enum"], list(function_calls.LISTING_LETTERS))
+        # a peça concreta: o título e o número de inventário são campos separados, e nenhum é obrigatório
+        artwork = tools[3]["function"]
+        self.assertEqual((artwork["name"], list(artwork["parameters"]["properties"]), artwork["parameters"]["required"]),
+                         ("get_artwork", ["title", "inventory_number", "question"], []))
+        explain = tools[4]["function"]
+        self.assertEqual((explain["name"], list(explain["parameters"]["properties"]), explain["parameters"]["required"]),
+                         ("explain_term", ["term"], ["term"]))
 
     def test_the_types_are_the_categories_of_the_museum(self) -> None:
         values = [("Pintura", 1465), ("Têxteis", 214), ("", 32), ("Diversos", 16), ("Metais", 1), ("pintura", 3)]
@@ -108,6 +115,35 @@ class TestReading(unittest.TestCase):
         for topic, message in (("location", "mostra a entrada lateral do museu"), ("opening_hours", "Quanto tempo demora a visita?")):
             self.assertIsNone(self._read(function_call_text("museum_info", topic=topic), message), message)
 
+    def test_one_piece_by_its_title_or_by_its_inventory_number(self) -> None:
+        read = lambda message, **args: self._read(function_call_text("get_artwork", **args), message)  # noqa: E731
+        self.assertEqual(read("Fala-me da custodia de belem", title="Custódia de Belém", question="o que é").args,
+                         {"title": "Custódia de Belém", "question": "o que é"})
+        self.assertEqual(read("Quem pintou a 2301 Pint?", inventory_number="2301 Pint").args, {"inventory_number": "2301 Pint"})
+        # um número que a mensagem não diz é inventado: sai, e fica o título
+        call = read("Fala-me da Custódia de Belém", title="Custódia de Belém", inventory_number="740 Our")
+        self.assertEqual((call.args, call.dropped), ({"title": "Custódia de Belém"}, ("inventory_number=740 Our (a mensagem não o diz)",)))
+        # o modelo põe um número sozinho no título: é o número de inventário
+        self.assertEqual(read("1086 Pint", title="1086 Pint").args, {"inventory_number": "1086 Pint"})
+        self.assertEqual(read("Custódia de Belém (740 Our)", title="Custódia de Belém", inventory_number="740 Our").args,
+                         {"inventory_number": "740 Our", "title": "Custódia de Belém"})
+        # um título que a mensagem não diz («Quem a fez?») não é uma peça: segue para a pesquisa
+        self.assertIsNone(read("Quem a fez?", title="Mona Lisa"))
+        self.assertIsNone(read("Quem a fez?", question="quem fez"))
+        self.assertIsNone(read("O que é isto?", title="isto"))
+        self.assertIsNone(read("Fala-me da Custódia de Belém", name="Custódia de Belém"))   # o campo antigo
+
+    def test_a_term_to_explain_has_to_be_in_the_message(self) -> None:
+        read = lambda message, term: self._read(function_call_text("explain_term", term=term), message)  # noqa: E731
+        self.assertEqual(read("Fala-me do barroco", "barroco").args, {"term": "barroco"})
+        self.assertEqual(read("Quem foi D. Sebastião?", "D. Sebastião").args, {"term": "D. Sebastião"})
+        self.assertIsNone(read("Fala-me disso", "barroco"))
+        # «isto» e «this» apontam, não dizem um termo (mensagens reais)
+        self.assertIsNone(read("O que é isto?", "isto"))
+        self.assertIsNone(read("What is this?", "this"))
+        self.assertEqual(read("Quem foi Eva?", "Eva").args, {"term": "Eva"})
+        self.assertIsNone(read("Fala-me do barroco", ""))
+
     def test_a_count_needs_a_counting_word(self) -> None:
         self.assertEqual(count_query("Há quantas peças de prata nesta visita?").subject, "prata")
         self.assertTrue(count_query("Há quantas peças de prata nesta visita?").in_tour)
@@ -146,7 +182,7 @@ class TestInTheChat(_Base):
         self._ask(service, "Olá, tudo bm?")
         call = service.preprocess_llm_service.calls[0]
         self.assertEqual((call["step"], call["response_format"].type, call["max_tokens"]), ("escolha_da_funcao", "text", 200))
-        self.assertEqual(len(call["tools"]), 7)
+        self.assertEqual(len(call["tools"]), 8)
 
     def test_practical_information_is_not_made_up(self) -> None:
         response = self._ask(self._service_with(function_call_text("museum_info", topic="opening_hours")), "A que horas abre o museu?")
@@ -178,7 +214,7 @@ class TestInTheChat(_Base):
             self._ask(self._service_with(function_call_text("count_artworks", material="prata")), "Mostra-me peças de prata")
 
     def test_without_a_call_the_message_is_a_search(self) -> None:
-        for text in ("Olá, posso ajudar.", function_call_text("get_artwork", name="Custódia de Belém"), function_call_text("plan_route", theme="azulejos")):
+        for text in ("Olá, posso ajudar.", function_call_text("get_artwork", title="Custódia de Belém"), function_call_text("plan_route", theme="azulejos")):
             with self.assertRaises(_RouterCalled):
                 self._ask(self._service_with(text), "Fala-me da Custódia de Belém")
 

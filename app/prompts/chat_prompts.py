@@ -467,6 +467,81 @@ def build_draft_opening_prompt(*, user_message: str, cards: str, language: str |
     return _answer_opening_prompt(user_message=user_message, cards=cards, language=language)
 
 
+def build_plain_opening_prompt(*, cards: str, language: str | None = None) -> str:
+    """A abertura sem o pedido: diz só o que as peças dos cartões são, em conjunto. É a que se pede quando a
+    abertura com o pedido negou o que os cartões mostram («Não temos biombos japoneses», com biombos nos
+    cartões): o modelo só vê estas fichas e não sabe o que o museu não tem. Medido a 2026-12-07 em 199
+    pedidos reais (scripts/medir_abertura.py, docs/filtros-das-funcoes.md)."""
+    if _normalize_language(language) == "en":
+        return split_at(
+            (
+                "You are the pre-processor of a museum guide. Below are the records of the objects a visitor will be "
+                "shown on cards, in the order they appear. Each card already says what its object is. Write one short "
+                "sentence, of at most 25 words, in English, that says what these objects are, taken together, and speaks "
+                "of none in particular. Say only what they are: do not say what they are not or what is missing. Use only "
+                "what is in the records. Do not write titles of objects or inventory numbers, do not say how many there "
+                "are, do not say which museum they are in and do not mention the virtual tour. Plain text, no bold and no "
+                "lists.\n"
+                'Answer with JSON only: {"abertura": "..."}\n\n'
+                f"RECORDS:\n{cards}"
+            ),
+            "RECORDS:\n",
+        )
+    return split_at(
+        (
+            "És o pré-processador de um guia de museu. Abaixo estão as fichas das peças que vão ser mostradas a um "
+            "visitante em cartões, pela ordem em que aparecem. Cada cartão já diz o que a sua peça é. Escreve uma frase "
+            "curta, com 25 palavras no máximo, em português de Portugal, que diga o que estas peças são, no seu conjunto, "
+            "e não fale de nenhuma em particular. Diz só o que são: não digas o que não são nem o que falta. Usa só o que "
+            "está nas fichas. Não escrevas títulos de peças nem números de inventário, não digas quantas são, não digas "
+            "em que museu estão e não fales da visita virtual. Escreve como se escreve em Portugal, com o verbo conjugado "
+            "e nunca com o gerúndio (formas acabadas em -ando, -endo, -indo). Texto simples, sem negrito nem listas.\n"
+            'Responde só com JSON: {"abertura": "..."}\n\n'
+            f"FICHAS:\n{cards}"
+        ),
+        "FICHAS:\n",
+    )
+
+
+def build_term_opening_prompt(*, user_message: str, term: str, cards: str, language: str | None = None) -> str:
+    """A abertura quando o visitante pergunta o que uma coisa é ou quem alguém foi (a função explain_term) e
+    os cartões são as peças cujas fichas falam disso: responde com o que essas fichas dizem, e só com isso."""
+    if _normalize_language(language) == "en":
+        return split_at(
+            (
+                "You are the pre-processor of a museum guide. The visitor asked:\n"
+                f"«{user_message}»\n\n"
+                f"Below are the records of the museum's objects that speak of «{term}», which the visitor will be shown on "
+                "cards. Each card already says what its object is. You write only the answer to the question: one or two "
+                f"short sentences, of at most 40 words in all, in English, with what these records say about «{term}». Use "
+                "only what is in the records: do not explain from what you know by heart. If the records are not enough to "
+                f"answer, say only that the museum has these objects connected with «{term}». Do not write titles of "
+                "objects or inventory numbers, do not say how many there are, do not say which museum they are in and do "
+                "not mention the virtual tour. Plain text, no bold and no lists.\n"
+                'Answer with JSON only: {"abertura": "..."}\n\n'
+                f"RECORDS:\n{cards}"
+            ),
+            "RECORDS:\n",
+        )
+    return split_at(
+        (
+            "És o pré-processador de um guia de museu. O visitante perguntou:\n"
+            f"«{user_message}»\n\n"
+            f"Abaixo estão as fichas das peças do museu que falam de «{term}» e que lhe vão ser mostradas em cartões. Cada "
+            "cartão já diz o que a sua peça é. Tu escreves só a resposta à pergunta: uma ou duas frases curtas, com 40 "
+            f"palavras no máximo ao todo, em português de Portugal, com o que estas fichas dizem sobre «{term}». Usa só o "
+            "que está nas fichas: não expliques com o que sabes de memória. Se as fichas não chegam para responder, diz "
+            f"só que o museu tem estas peças ligadas a «{term}». Não escrevas títulos de peças nem números de inventário, "
+            "não digas quantas são, não digas em que museu estão e não fales da visita virtual. Escreve como se escreve "
+            "em Portugal, com o verbo conjugado e nunca com o gerúndio (formas acabadas em -ando, -endo, -indo). Texto "
+            "simples, sem negrito nem listas.\n"
+            'Responde só com JSON: {"abertura": "..."}\n\n'
+            f"FICHAS:\n{cards}"
+        ),
+        "FICHAS:\n",
+    )
+
+
 _VISUAL_UP_TO_THREE_PT = "destaca até três pelo título; de cada uma diz"
 _VISUAL_ALL_CARDS_PT = "fala de todas, uma a uma e pela ordem em que vêm, uma linha por peça com o título e uma só frase curta; de cada uma diz"
 _VISUAL_UP_TO_THREE_EN = "highlight up to three by title; for each one say"

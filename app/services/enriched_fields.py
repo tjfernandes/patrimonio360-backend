@@ -58,6 +58,20 @@ def word_forms(token: str) -> list[str]:
     return list(dict.fromkeys(forms))
 
 
+def values_in(text: str, values: list[str]) -> list[str]:
+    """Os valores do vocabulário que o texto diz («mármore branco» → mármore; «pratas» → prata). O resto do
+    texto não conta: serve para um campo que já vem isolado, como o material que a função trouxe."""
+    tokens = fold(text).split()
+    forms = {form for token in tokens for form in word_forms(token)}
+    joined = f" {' '.join(tokens)} "
+    found: list[str] = []
+    for value in values:
+        folded = fold(value)
+        if folded and (f" {folded} " in joined if " " in folded else folded in forms):
+            found.append(value)
+    return found
+
+
 def match_subject(subject: str, vocabulary: dict[str, list[str]]) -> list[dict[str, list[str]]] | None:
     """As condições que leem o assunto todo, ou None.
 

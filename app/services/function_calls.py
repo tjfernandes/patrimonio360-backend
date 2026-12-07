@@ -21,12 +21,12 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.prompts.parts import SplitPrompt
-from app.services.catalogue_analytics import fold, mentions_tour_scope
+from app.services.catalogue_analytics import fold, mentions_tour_scope, names_something
 
-SEARCH, COUNT, LIST, ARTWORK, ROUTE, INFO, SMALL_TALK = (
-    "search_artworks", "count_artworks", "list_values", "get_artwork", "plan_route", "museum_info", "small_talk",
+SEARCH, COUNT, LIST, ARTWORK, EXPLAIN, ROUTE, INFO, SMALL_TALK = (
+    "search_artworks", "count_artworks", "list_values", "get_artwork", "explain_term", "plan_route", "museum_info", "small_talk",
 )
-NAMES = (SEARCH, COUNT, LIST, ARTWORK, ROUTE, INFO, SMALL_TALK)
+NAMES = (SEARCH, COUNT, LIST, ARTWORK, EXPLAIN, ROUTE, INFO, SMALL_TALK)
 # valor de `field` em list_values -> letra de LISTING_FACETS (catalogue_analytics)
 LISTING_LETTERS = {"authors": "B", "types": "C", "materials": "D", "techniques": "E", "origins": "F", "periods": "G", "styles": "H"}
 # Uma listagem é uma pergunta geral pelo que existe, e diz o que quer listado: sem uma destas palavras na
@@ -129,7 +129,7 @@ def _type_description(categories: list[str]) -> str:
 
 
 def build_tools(categories: list[str]) -> list[dict[str, Any]]:
-    """As sete funções, com os tipos de peça que este museu tem. Sem categorias, o campo `type` não vai."""
+    """As oito funções, com os tipos de peça que este museu tem. Sem categorias, o campo `type` não vai."""
     filters: dict[str, Any] = {}
     if categories:
         filters["type"] = {"type": "string", "enum": list(categories), "description": _type_description(categories)}
@@ -168,9 +168,19 @@ def build_tools(categories: list[str]) -> list[dict[str, Any]]:
             "Vai buscar a ficha de UMA peça concreta. Usa sempre que o visitante diz o título ou o número de inventário de uma peça, mesmo "
             "que só pergunte uma coisa sobre ela («De quando é a Adoração dos Magos?», «De que é feita a Salomé?», «O que representa o "
             "Ecce Homo?», «2301 Pint»), e quando continua a falar de uma peça de que já se falou («Quem a fez?», «De que é feita?»).",
-            {"name": {"type": "string", "description": "O título ou o número de inventário da peça, por extenso."},
+            {"title": {"type": "string", "description": "O título da peça, por extenso, quando o visitante o diz. Sem título, não incluas este campo."},
+             "inventory_number": {"type": "string", "description": (
+                 "O número de inventário da peça, como o visitante o escreveu, quando ele o diz: um número seguido de letras "
+                 "(«2301 Pint», «740 Our», «1560 Mov»). Sem número de inventário, não incluas este campo.")},
              "question": {"type": "string", "description": "O que o visitante quer saber dela, em poucas palavras. " + _PT}},
-            ("name",),
+        ),
+        _function(
+            EXPLAIN,
+            "Explica uma coisa ao visitante. Usa quando ele pergunta o que é uma coisa, quem foi uma pessoa, ou pede para lhe falarem de um "
+            "estilo, de uma técnica, de uma época ou de um tema, sem pedir para ver peças e sem dizer o título de uma peça («O que é um "
+            "biombo?», «Fala-me do barroco», «Quem foi D. Sebastião?», «O que é a arte namban?»).",
+            {"term": {"type": "string", "description": "A coisa ou a pessoa de que o visitante quer saber, em poucas palavras, sem o resto da pergunta (biombo, barroco, D. Sebastião). " + _PT}},
+            ("term",),
         ),
         _function(
             ROUTE,
@@ -212,6 +222,10 @@ def build_function_choice_prompt(*, message: str, museum_name: str | None) -> Sp
 _CALL = re.compile(r"<function=\s*([A-Za-z_0-9]+)\s*>(.*?)(?:</function>|$)", re.S)
 _PARAMETER = re.compile(r"<parameter=\s*([A-Za-z_0-9]+)\s*>\s*(.*?)\s*</parameter>", re.S)
 _TRUE = frozenset({"true", "1", "sim", "yes"})
+
+
+# um número de inventário e mais nada: algarismos e, se houver, as letras da coleção («1086 pint», «740 our»)
+_INVENTORY_ALONE = re.compile(r"^\d[\d ]*(?: [a-z]{2,6})?$")
 
 
 @dataclass(frozen=True)
@@ -272,13 +286,31 @@ def check(name: str, raw: dict[str, str], *, message: str, categories: list[str]
             value = "other"
         return FunctionCall(name, {"topic": value}, tuple(dropped))
     if name == ARTWORK:
-        title = (raw.get("name") or "").strip()
-        if not title:
-            return None
-        args["name"] = title
+        # o título e o número de inventário vêm separados: o número vai buscar a ficha, o título procura-se.
+        # Um número que a mensagem não tem é inventado; um título sem apoio na mensagem também não serve.
+        number = " ".join((raw.get("inventory_number") or "").split())
+        if number:
+            if re.search(r"\d", number) and fold(number) in folded:
+                args["inventory_number"] = number
+            else:
+                drop("inventory_number", "a mensagem não o diz")
+        title = " ".join((raw.get("title") or "").split())
+        if title and "inventory_number" not in args and _INVENTORY_ALONE.match(fold(title)) and fold(title) in folded:
+            # «1086 Pint» sozinho: o modelo põe-no no título
+            args["inventory_number"], title = title, ""
+        if title:
+            # «O que é isto?»: «isto» não é o título de uma peça
+            if _supported(title, folded) and names_something(title):
+                args["title"] = title
+            else:
+                drop("title", "a mensagem não o diz")
         if raw.get("question"):
             args["question"] = raw["question"]
-        return FunctionCall(name, args)
+        return FunctionCall(name, args, tuple(dropped)) if ("title" in args or "inventory_number" in args) else None
+    if name == EXPLAIN:
+        term = " ".join((raw.get("term") or "").split())
+        # «O que é isto?» não diz termo nenhum: segue para a pesquisa, que sabe da peça em foco
+        return FunctionCall(name, {"term": term}) if term and names_something(term) and _supported(term, folded) else None
     if name == ROUTE:
         args["theme"] = (raw.get("theme") or "").strip()
         for key in ("minutes", "stops"):

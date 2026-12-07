@@ -101,6 +101,12 @@ def fold(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", stripped).strip()
 
 
+def names_something(text: str) -> bool:
+    """O texto tem alguma palavra que diga uma coisa («biombo», «Eva»), e não só palavras de ligação ou de
+    apontar («isto», «this», «o que»)?"""
+    return any(len(word) >= 3 and word not in _STOPWORDS for word in fold(text).split())
+
+
 def content_words(text: str) -> list[str]:
     """As palavras de um pedido que dizem alguma coisa (sem acentos): de fora ficam as de ligação, os
     verbos de pedido e os nomes genéricos («peças», «museu», «século»), e as de menos de quatro letras."""
