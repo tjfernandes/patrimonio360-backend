@@ -1,6 +1,7 @@
 #!/bin/bash
-# Serve o LLM da Amália localmente com vLLM — o mesmo modelo e a mesma revisão
-# que a API remota serve (carminho/AMALIA-9B-50-DPO), mas na GPU desta máquina.
+# Serve o LLM da Amália localmente com vLLM, na GPU desta máquina. Desde
+# 2026-12-07 é o amalia-llm/AMALIA-S-9B-1226-DPO (docs/modelo-novo-da-amalia.md);
+# a API remota de reserva continua a servir o carminho/AMALIA-9B-50-DPO.
 #
 # Porquê: a API remota custava 3–8 s por resposta (rede + fila partilhada). Em
 # local, com prefix caching e CUDA graphs, a resposta final passa a ~1–2 s e as
@@ -23,8 +24,8 @@
 #   com vLLM 0.26 já usado no projeto HBIM)
 set -u
 
-MODEL="${AMALIA_LLM_MODEL:-carminho/AMALIA-9B-50-DPO}"
-REVISION="${AMALIA_LLM_REVISION:-96586af2ca68570fc7e11c0578de312f8712401f}"
+MODEL="${AMALIA_LLM_MODEL:-amalia-llm/AMALIA-S-9B-1226-DPO}"
+REVISION="${AMALIA_LLM_REVISION:-8fbece1cb62acb4ee00f87fba8b2d6624351bbda}"
 PORT="${AMALIA_LLM_PORT:-8004}"
 GPU_UTIL="${AMALIA_LLM_GPU_UTIL:-0.30}"
 MAX_LEN="${AMALIA_LLM_MAX_MODEL_LEN:-16384}"

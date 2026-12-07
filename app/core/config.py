@@ -165,7 +165,7 @@ class Settings(BaseSettings):
     LLM_PROVIDER: str = "openai_compatible"
     LLM_BASE_URL: str = "https://amalia.novasearch.org/vlm/chat/completions"
     LLM_API_KEY: str | None = None
-    LLM_MODEL: str = "carminho/AMALIA-9B-50-DPO"
+    LLM_MODEL: str = "amalia-llm/AMALIA-S-9B-1226-DPO"
     # Backward-compatible legacy settings; ignored when LLM_MODEL is set.
     LLM_MODEL_TEXT: str | None = None
     LLM_MODEL_JSON: str | None = None
