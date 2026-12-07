@@ -32,6 +32,7 @@ from app.services.national_treasures import (
     subject_matches,
 )
 from app.services import enriched_fields
+from app.services.catalogue_analytics import fold as fold_request
 from app.services.catalogue_analytics import (
     CENTURIES,
     COUNT,
@@ -41,6 +42,8 @@ from app.services.catalogue_analytics import (
     LISTING_FACETS,
     AnalyticsQuery,
     ListingFacet,
+    content_words,
+    count_query,
     century_label,
     century_of,
     mentions_tour_scope,
@@ -81,8 +84,6 @@ from app.prompts.query_planner_prompts import (
     FOLLOW_UP_RESOLUTION_SYSTEM_PROMPT,
     RETRIEVAL_QUERY_REWRITE_SYSTEM_PROMPT,
     build_follow_up_resolution_prompt,
-    build_listing_guard_prompt,
-    build_listing_request_prompt,
     build_request_completion_prompt,
     build_request_reading_prompt,
     build_retrieval_query_rewrite_prompt,
@@ -120,7 +121,9 @@ from app.services.chat_session_store import (
     ChatSessionStore,
     get_chat_session_store,
 )
+from app.services import function_calls
 from app.services.chat_i18n import normalize_language, translate
+from app.services.function_calls import FunctionCall
 from app.services.draft_rewrite import AnswerDraft
 from app.services.llm_service import LLMResponse, LLMService, LLMServiceError, get_llm_service, get_preprocess_llm_service
 from app.services.opensearch_client import OpenSearchGateway, get_opensearch_gateway
@@ -3980,6 +3983,19 @@ class ChatService:
             docs=self._artifact_results_as_prompt_docs(cards, visual_facts=visual_facts, tour_presence=False)
         )
 
+    @staticmethod
+    def _asked_words_without_record(sentence: str, request: str, record: str) -> list[str]:
+        """As palavras do pedido que a frase de um cartão usa e a ficha dessa peça não tem (pelo princípio
+        da palavra, sem acentos). É assim que a frase diz de uma peça o que o visitante pediu sem a ficha
+        o dizer («com colar», quando a ficha diz «joia»). Mede-se em scripts/medir_frases_dos_cartoes.py."""
+        in_sentence = fold_request(sentence).split()
+        in_record = fold_request(record).split()
+        return [
+            word for word in content_words(request)
+            if any(other.startswith(word[:5]) for other in in_sentence)
+            and not any(other.startswith(word[:5]) for other in in_record)
+        ]
+
     async def _draft_card_sentence(
         self,
         card: ArtifactResult,
@@ -3988,12 +4004,30 @@ class ChatService:
         language: str | None,
         visual_facts: dict[str, str] | None,
     ) -> str:
-        """O texto do cartão de uma peça, num pedido só com a ficha dela. Vazio se o modelo falhar."""
+        """O texto do cartão de uma peça, num pedido só com a ficha dela: responde ao pedido do visitante
+        quanto a essa peça. Vazio se o modelo falhar.
+
+        O modelo, com o pedido à frente, diz às vezes de uma peça o que o visitante pediu sem a ficha o dizer
+        (5 cartões em 130, a 2026-12-07). Uma frase com uma palavra do pedido que a ficha não tem não serve:
+        pede-se outra, sem o pedido, que diz só o que a peça é. Em inglês não há como conferir (a ficha está em
+        português): numa pergunta pelo aspeto o pedido não vai, como antes."""
         text = self._draft_cards_text([card], visual_facts)
-        # numa pergunta pelo aspeto o pedido não vai: o modelo dizia de cada peça o que o visitante pediu
-        asked = None if "    Aspeto na fotografia: " in text else user_message
-        return await self._draft_ask(
+        asked = (user_message or "").strip() or None
+        english = normalize_language(language) == "en"
+        if english and "    Aspeto na fotografia: " in text:
+            asked = None
+        written = await self._draft_ask(
             build_draft_sentence_prompt(user_message=asked, card=text, language=language),
+            "frase", 130, clean=self._card_summary_text,
+        )
+        if not asked or not written or english:
+            return written
+        unsupported = self._asked_words_without_record(written, asked, text)
+        if not unsupported:
+            return written
+        log_event(logger, logging.INFO, "chat.card_summary.rewritten", artifact_id=card.artifact_id, words=unsupported)
+        return await self._draft_ask(
+            build_draft_sentence_prompt(user_message=None, card=text, language=language),
             "frase", 130, clean=self._card_summary_text,
         )
 
@@ -5520,31 +5554,54 @@ class ChatService:
                 status_cb=status_cb,
             )
 
-        # Listagens do acervo: «que autores há?», «que tipos de peças tem o
-        # museu?». Não é uma pesquisa: responde-se com o que existe em todas as
-        # fichas. Só para mensagens novas; um seguimento («De que é feita?»)
-        # fala de peças já mostradas.
+        # A escolha da função: o modelo diz o que o visitante quer (uma pesquisa, uma listagem do que existe,
+        # uma contagem, uma informação prática, conversa) e o backend executa. A mensagem vai já completa
+        # (num seguimento, o pedido reescrito). Sem uma chamada que sirva, segue como uma pesquisa.
+        function_call: FunctionCall | None = None
         if (
             requested_format.type == "text"
-            and not reading_request
-            and not bool(context_policy.get("use_history_for_query", False))
             and not self._selected_artifact_from_metadata(payload.metadata if isinstance(payload.metadata, dict) else None)
         ):
-            listing_facet = await self._read_listing_request_with_llm(message=payload.message)
-            if listing_facet is not None:
-                listing_response = await self._answer_catalogue_listing_fast_path(
-                    facet=listing_facet,
-                    payload=payload,
-                    state=state,
-                    conversation_id=conversation_id,
-                    query_id=query_id,
-                    language=language,
-                    requested_format=requested_format,
-                    request_started_at=request_started_at,
-                    status_cb=status_cb,
+            function_message = reading_request or payload.message
+            function_call = await self._choose_function(
+                message=function_message, museum_name=payload.museum_name,
+                museum_slug=payload.museum_slug, museum_id=self._resolve_museum_id(payload),
+            )
+            log_event(
+                logger, logging.INFO, "chat.function_choice", conversation_id=conversation_id, query_id=query_id,
+                function=function_call.name if function_call else None,
+                function_args=dict(function_call.args) if function_call else None,
+                dropped=list(function_call.dropped) if function_call else None,
+            )
+            fast_kwargs = dict(
+                payload=payload, state=state, conversation_id=conversation_id, query_id=query_id, language=language,
+                requested_format=requested_format, request_started_at=request_started_at, status_cb=status_cb,
+            )
+            chosen = function_call.name if function_call is not None else ""
+            # Uma listagem do que existe só para mensagens novas: um seguimento («De que é feita?») fala de
+            # peças já mostradas. Não é uma pesquisa: responde-se com o que existe em todas as fichas.
+            fresh_message = not reading_request and not bool(context_policy.get("use_history_for_query", False))
+            if chosen == function_calls.LIST and fresh_message:
+                listing_facet = LISTING_FACETS.get(function_calls.LISTING_LETTERS[function_call.args["field"]])
+                if listing_facet is not None:
+                    listing_response = await self._answer_catalogue_listing_fast_path(facet=listing_facet, **fast_kwargs)
+                    if listing_response is not None:
+                        return listing_response
+            elif chosen == function_calls.COUNT:
+                # as regras da analítica já passaram; isto é o que elas não apanham («Há quantas peças…?»)
+                counting = count_query(function_message)
+                if counting is not None:
+                    return await self._answer_catalogue_analytics_fast_path(analytics=counting, **fast_kwargs)
+            elif chosen == function_calls.INFO:
+                return await self._answer_smalltalk_fast_path(
+                    reply=self._museum_info_reply(
+                        topic=str(function_call.args.get("topic") or ""), language=language, museum_id=self._resolve_museum_id(payload),
+                    ),
+                    fast_path="museum_info", **fast_kwargs,
                 )
-                if listing_response is not None:
-                    return listing_response
+            elif chosen == function_calls.SMALL_TALK and len(self._fold_query_text(payload.message).split()) <= 12:
+                kind = str(function_call.args.get("kind") or "")
+                return await self._answer_smalltalk_fast_path(reply=translate(self._SMALL_TALK_REPLIES[kind], language), **fast_kwargs)
 
         try:
             router_decision = await self._route_message(
@@ -5711,6 +5768,16 @@ class ChatService:
             base=base_sort,
             delta=router_decision.get("sort_delta"),
         )
+        # O tipo de peça que o visitante disse («pinturas com barcos»): a função trouxe-o e a mensagem tem
+        # a palavra. Filtra pela categoria do catálogo; se assim não houver nada, procura-se sem ele.
+        function_category = ""
+        if function_call is not None and function_call.name == function_calls.SEARCH:
+            function_category = str(function_call.args.get("type") or "")
+            if function_category:
+                # o filtro leva o nome como o catálogo o escreve («Escultura/Arquitectura»)
+                labels = await self._museum_categories(museum_slug=payload.museum_slug, museum_id=self._resolve_museum_id(payload))
+                label = next((label for label, _count in labels if fold_request(label) == function_category), function_category)
+                effective_filters = {**effective_filters, "category": label}
 
         retrieval_context = ""
         retrieved_docs_count = 0
@@ -5897,25 +5964,30 @@ class ChatService:
             router_decision["rewritten_query"] = retrieval_query
             await self._emit_status(status_cb, "status.searching_collection", language=language)
             retrieval_started_at = time.monotonic()
-            (
-                retrieval_context,
-                retrieved_docs_count,
-                retrieved_docs,
-                retrieval_request,
-            ) = await self._retrieve_context(
-                museum_slug=search_museum_slug,
-                museum_id=search_museum_id,
-                query=retrieval_query,
-                filters=effective_filters,
-                sort=effective_sort,
-                result_window_size=text_results_window_size,
-                # Lido na mensagem do utilizador, nao na rewritten do router
-                # (que descarta "nesta visita" e afins).
-                tour_scope_expression=self._extract_tour_scope_expression(
-                    search_query_message
-                ),
-                inventory_query=original_message,
-            )
+            async def retrieve_text(filters: dict[str, Any]):
+                return await self._retrieve_context(
+                    museum_slug=search_museum_slug,
+                    museum_id=search_museum_id,
+                    query=retrieval_query,
+                    filters=filters,
+                    sort=effective_sort,
+                    result_window_size=text_results_window_size,
+                    # Lido na mensagem do utilizador, nao na rewritten do router
+                    # (que descarta "nesta visita" e afins).
+                    tour_scope_expression=self._extract_tour_scope_expression(
+                        search_query_message
+                    ),
+                    inventory_query=original_message,
+                )
+
+            retrieval_context, retrieved_docs_count, retrieved_docs, retrieval_request = await retrieve_text(effective_filters)
+            if function_category and not retrieved_docs_count:
+                # nada desse tipo: procura-se outra vez sem o filtro do tipo
+                effective_filters = {key: value for key, value in effective_filters.items() if key != "category"}
+                function_category = ""
+                retrieval_context, retrieved_docs_count, retrieved_docs, retrieval_request = await retrieve_text(effective_filters)
+            if function_category:
+                retrieval_request["function_type_filter"] = function_category
             retrieval_request["museum_slug"] = search_museum_slug
             retrieval_request["search_scope"] = search_scope.model_dump(mode="json")
             retrieval_request["resolved_query"] = retrieval_query
@@ -5944,14 +6016,18 @@ class ChatService:
             if multimodal_outcome is not None:
                 visual_caption_ranks = self._caption_branch_ranks(multimodal_outcome)
                 retrieved_docs = list(multimodal_outcome.docs)
-                retrieved_docs_count = multimodal_outcome.total
+                if function_category:
+                    # as legendas das fotografias trazem peças de outros tipos: ficam as do tipo pedido
+                    of_type = [doc for doc in retrieved_docs if fold_request(str(doc.get("category") or "")) == function_category]
+                    retrieved_docs = of_type or retrieved_docs
+                retrieved_docs_count = len(retrieved_docs)
                 context_top_k = max(self.settings.CHAT_RETRIEVAL_TOP_K, 1)
                 retrieval_context = self._format_docs_for_prompt(
                     docs=retrieved_docs[:context_top_k],
                     top_k=context_top_k,
                 )
                 retrieval_request["kind"] = "multimodal_text"
-                retrieval_request["results_total"] = multimodal_outcome.total
+                retrieval_request["results_total"] = retrieved_docs_count
                 retrieval_request["multimodal"] = (
                     multimodal_outcome.debug_payload()
                     if self.settings.MULTIMODAL_DEBUG
@@ -7985,38 +8061,61 @@ class ChatService:
 
     # ----- Listagens do acervo ----- #
 
-    async def _read_listing_request_with_llm(self, *, message: str) -> ListingFacet | None:
-        """O modelo de pré-processamento diz se a mensagem pede uma lista do que
-        existe no museu, e de quê. Duas perguntas: a primeira escolhe a resposta
-        que o visitante espera; a segunda só se faz quando a primeira diz que é
-        uma lista, e confirma que a mensagem não nomeia nada. Falha ou resposta
-        fora do pedido: None, e a mensagem segue como uma pesquisa."""
+    _FUNCTION_CHOICE_TIMEOUT_SECONDS = 6.0
+    _SMALL_TALK_REPLIES = {
+        "greeting": "message.smalltalk_reply", "thanks": "message.smalltalk_thanks_reply", "goodbye": "message.smalltalk_bye_reply",
+    }
+
+    async def _museum_categories(self, *, museum_slug: str, museum_id: str | None) -> list[tuple[str, int]]:
+        """As categorias do catálogo deste museu, (nome, peças), das que têm mais para as que têm menos.
+        Pedem-se uma vez por museu."""
+        cache = getattr(self, "_museum_categories_cache", None)
+        if cache is None:
+            cache = self._museum_categories_cache = {}
+        cache_key = (museum_slug, museum_id)
+        if cache_key not in cache:
+            result = await self.opensearch_gateway.aggregate_facet(museum_slug=museum_slug, museum_id=museum_id, field="category", size=60)
+            cache[cache_key] = [(str(label), int(count or 0)) for label, count in result.get("values") or []]
+        return cache[cache_key]
+
+    async def _choose_function(
+        self, *, message: str, museum_name: str | None, museum_slug: str, museum_id: str | None
+    ) -> FunctionCall | None:
+        """O modelo de pré-processamento escolhe uma das sete funções para a mensagem (app/services/function_calls.py)
+        e preenche os campos; a chamada volta já conferida. Um pedido só, no formato de funções do modelo.
+        Falha, demora, resposta em texto ou chamada que não se aproveita: None, e a mensagem segue como uma pesquisa."""
         cleaned = (message or "").strip()
         if not cleaned:
             return None
-
-        async def letter(prompt: str, key: str) -> str:
-            try:
-                response = await self.preprocess_llm_service.generate(
-                    step="leitura_de_listagem",
-                    message=prompt,
-                    response_format=ResponseFormatObject(type="json_object"),
-                    system_prompt=None,
-                    model_override=None,
-                    max_tokens=120,  # com a linha «o que pede» antes da letra
-                )
-            except Exception:
-                return ""
-            data = response.parsed_json
-            return str(data.get(key) or "").strip().upper()[:1] if isinstance(data, dict) else ""
-
-        facet = LISTING_FACETS.get(await letter(build_listing_request_prompt(message=cleaned), "resposta"))
-        if facet is None:
+        try:
+            # as categorias deste museu que o modelo pode pôr no campo `type` (as chaves do índice)
+            categories = function_calls.usable_categories(await self._museum_categories(museum_slug=museum_slug, museum_id=museum_id))
+        except Exception:  # noqa: BLE001 — sem as categorias o campo `type` não vai
+            categories = []
+        try:
+            response = await asyncio.wait_for(
+                self.preprocess_llm_service.generate(
+                    step="escolha_da_funcao",
+                    message=function_calls.build_function_choice_prompt(message=cleaned, museum_name=museum_name),
+                    response_format=ResponseFormatObject(type="text"),
+                    system_prompt=None, model_override=None, max_tokens=200,
+                    tools=function_calls.build_tools(categories),
+                ),
+                timeout=self._FUNCTION_CHOICE_TIMEOUT_SECONDS,
+            )
+        except Exception as exc:  # noqa: BLE001 — sem escolha, a mensagem é uma pesquisa
+            log_event(logger, logging.WARNING, "chat.function_choice.llm_error", error=exc)
             return None
-        # a segunda pergunta: «sim», a mensagem só pergunta em geral o que existe (não diz nada em concreto)
-        if await letter(build_listing_guard_prompt(message=cleaned), "geral") != "S":
-            return None
-        return facet
+        return function_calls.read_call(str(getattr(response, "text", "") or ""), message=cleaned, categories=categories)
+
+    def _museum_info_reply(self, *, topic: str, language: str, museum_id: str | None) -> str:
+        """Horários, bilhetes, morada, contactos: não estão nas fichas, e o modelo inventava-os. A morada
+        diz-se quando o perfil do museu a tem; o resto remete para o site oficial."""
+        profile = self._museum_profile_for(museum_id) or {}
+        address = str(profile.get("address") or "").strip()
+        if topic == "location" and address:
+            return translate("message.museum_info_location_reply", language, address=address)
+        return translate("message.museum_info_reply", language)
 
     async def _listing_category_in_message(
         self, folded_message: str, *, museum_slug: str, museum_id: str | None
@@ -8024,15 +8123,9 @@ class ChatService:
         """A categoria do museu que a mensagem diz («que autores de pintura há?»):
         (chave do índice, nome no catálogo). É uma procura na lista de categorias
         que o museu tem, não uma decisão: a mais comprida que lá estiver."""
-        cache = getattr(self, "_listing_categories_cache", None)
-        if cache is None:
-            cache = self._listing_categories_cache = {}
-        cache_key = (museum_slug, museum_id)
-        if cache_key not in cache:
-            result = await self.opensearch_gateway.aggregate_facet(museum_slug=museum_slug, museum_id=museum_id, field="category", size=60)
-            cache[cache_key] = [(self._fold_query_text(label), label) for label, _count in result.get("values") or []]
+        categories = await self._museum_categories(museum_slug=museum_slug, museum_id=museum_id)
         found = [
-            (folded, label) for folded, label in cache[cache_key]
+            (folded, label) for folded, label in ((self._fold_query_text(label), label) for label, _count in categories)
             if len(folded) >= 4 and re.search(rf"\b{re.escape(folded)}s?\b", folded_message)
         ]
         if not found:

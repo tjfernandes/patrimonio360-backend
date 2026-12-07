@@ -15,7 +15,7 @@ from app.prompts.chat_prompts import build_final_answer_prompt_v2
 from app.schemas.chat import ArtifactResult, ImageMatchResult, ResponseFormatObject, TourNavigationTarget
 from app.services.chat_service import ChatService
 from app.services.llm_service import LLMResponse
-from tests.test_tour_location import _Base, _Gateway, not_a_listing
+from tests.test_tour_location import _Base, _Gateway, no_function
 
 MNAZ_DOCS = [
     {"artifact_id": "d1", "inventory_number": "MC.AZU.0490", "title": "Martírio de São Lourenço", "in_tour": True},
@@ -246,8 +246,8 @@ class _NoPreselection:
     """O pré-processamento em baixo: a escolha dos cartões antes da resposta falha e é a AMÁLIA a escolher."""
 
     async def generate(self, *, message, **_kwargs):
-        if not_a_listing(message) is not None:
-            return not_a_listing(message)
+        if no_function(message) is not None:
+            return no_function(message)
         raise RuntimeError("pré-processamento em baixo")
 
 
@@ -258,8 +258,8 @@ class _FinalLLM:
         self.text, self.prompts = text, []
 
     async def generate(self, *, message, response_format=ResponseFormatObject(type="text"), **_kwargs):
-        if not_a_listing(message) is not None:
-            return not_a_listing(message)
+        if no_function(message) is not None:
+            return no_function(message)
         self.prompts.append(message)
         return LLMResponse(text=self.text, model="fake", response_format=response_format, finish_reason="stop")
 

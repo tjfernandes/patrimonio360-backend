@@ -1,17 +1,16 @@
 """Mede os passos de pré-processamento que têm casos anotados, com o modelo de agora e os prompts do repositório.
 
-  python scripts/medir_pre_processamento.py [leitura] [listagens] [autor] [visual] [--ver]
+  python scripts/medir_pre_processamento.py [leitura] [autor] [visual] [--ver]
 
 Corre da raiz do repositório, com o .env de produção. Sem argumentos mede tudo. Casos:
 
   leitura     tests/request_reading_cases.py: seguimento, língua e as palavras que o pedido reescrito tem de ter
-  listagens   tests/listing_request_cases.py: a letra da listagem, os pedidos normais que não o são, e a salvaguarda
   autor       tests/author_card_cases.py: as palavras são o nome de um artista? o visitante quer só as obras dele?
               (os casos «sem autor» e «não só do autor» que dizem um nome levam aqui esse nome à mão)
   visual      tests/visual_intent_cases.py: o pedido é pelo aspeto?
 
-O autor da peça em foco, a peça implícita e a escolha pelo aspeto têm scripts próprios (medir_autor_da_peca.py,
-medir_peca_implicita.py, medir_escolha_visual.py); os passos sem casos anotados medem-se com os pedidos reais
+O autor da peça em foco, a peça implícita, a escolha pelo aspeto e a escolha da função (que decide as listagens do
+acervo) têm scripts próprios (medir_autor_da_peca.py, medir_peca_implicita.py, medir_escolha_visual.py, medir_funcoes.py); os passos sem casos anotados medem-se com os pedidos reais
 (medir_passos_com_pedidos_reais.py). Serve para repetir a medição quando muda o modelo ou a redação de um prompt
 (docs/pre-processamento-na-amalia.md). Não escreve nos registos de produção.
 """
@@ -22,16 +21,16 @@ import logging  # noqa: E402
 
 logging.disable(logging.CRITICAL)
 from app.prompts.query_planner_prompts import (  # noqa: E402
-    build_author_name_prompt, build_author_only_prompt, build_listing_guard_prompt, build_listing_request_prompt,
+    build_author_name_prompt, build_author_only_prompt,
     build_request_completion_prompt, build_request_reading_prompt, build_visual_request_prompt,
 )
 from app.schemas.chat import ResponseFormatObject  # noqa: E402
 from app.services.chat_service import ChatService  # noqa: E402
 from app.services.llm_service import get_preprocess_llm_service  # noqa: E402
-from tests import author_card_cases, listing_request_cases, request_reading_cases, visual_intent_cases  # noqa: E402
+from tests import author_card_cases, request_reading_cases, visual_intent_cases  # noqa: E402
 
 VER = "--ver" in sys.argv
-PARTES = [a for a in sys.argv[1:] if not a.startswith("--")] or ["leitura", "listagens", "autor", "visual"]
+PARTES = [a for a in sys.argv[1:] if not a.startswith("--")] or ["leitura", "autor", "visual"]
 # (mensagem, palavras): a mensagem diz este nome, que não é o de um artista do museu
 NOMES_QUE_NAO_SAO_DE_ARTISTAS = [
     ("Quem pintou o São Jerónimo?", "Jerónimo"), ("Há retratos de D. Sebastião?", "Sebastião"), ("Quem foi São Francisco?", "Francisco"),
@@ -109,32 +108,6 @@ async def leitura(m):
     print("  " + m.tempo())
 
 
-async def listagens(m):
-    print("LISTAGENS DO ACERVO")
-    c = listing_request_cases
-
-    async def letra(mensagem):
-        return str((await m.perguntar(build_listing_request_prompt(message=mensagem))).get("resposta") or "").strip().upper()[:1]
-
-    async def guarda(mensagem):
-        # «sim»: a mensagem só pergunta em geral o que existe; conta aqui como a letra B da redação anterior
-        return "B" if dobrar((await m.perguntar(build_listing_guard_prompt(message=mensagem))).get("geral")) == "sim" else "A"
-
-    for nome, lista in (("listagens (afinação): letra certa", c.LISTAGENS), ("listagens (novas): letra certa", c.LISTAGENS_NOVAS)):
-        res = await asyncio.gather(*(letra(msg) for msg, _ in lista))
-        linha(nome, sum(1 for (msg, esperada), r in zip(lista, res) if r == esperada),
-              [f"{msg!r} → {r} (esperada {esperada})" for (msg, esperada), r in zip(lista, res) if r != esperada])
-        res = await asyncio.gather(*(guarda(msg) for msg, _ in lista))
-        linha(nome.split(":")[0] + ": salvaguarda diz B", sum(1 for r in res if r == "B"), [f"{msg!r} → {r}" for (msg, _), r in zip(lista, res) if r != "B"])
-    for nome, lista in (("pedidos normais (afinação): não são listagem", c.PEDIDOS_NORMAIS), ("pedidos normais (novos): não são listagem", c.PEDIDOS_NORMAIS_NOVOS)):
-        primeira = await asyncio.gather(*(letra(msg) for msg in lista))
-        segunda = await asyncio.gather(*(guarda(msg) for msg in lista))
-        apanhadas = [(msg, a, b) for msg, a, b in zip(lista, primeira, segunda) if a in "BCDEFGH" and a and b == "B"]
-        linha(nome, len(lista) - len(apanhadas), [f"{msg!r} → {a} e salvaguarda {b}" for msg, a, b in apanhadas])
-        print(f"      (só a primeira pergunta: {sum(1 for a in primeira if a in ('A', 'I'))}/{len(lista)} dizem A ou I)")
-    print("  " + m.tempo())
-
-
 async def autor(m):
     print("NOME DE AUTOR E SÓ PEÇAS DO AUTOR")
     c = author_card_cases
@@ -177,7 +150,7 @@ async def principal():
     m = Medidor()
     print(f"modelo: {m.llm.settings.llm_model_resolved}")
     for parte in PARTES:
-        await {"leitura": leitura, "listagens": listagens, "autor": autor, "visual": visual}[parte](m)
+        await {"leitura": leitura, "autor": autor, "visual": visual}[parte](m)
 
 
 asyncio.run(principal())

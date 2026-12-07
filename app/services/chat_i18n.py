@@ -137,6 +137,14 @@ _TRANSLATIONS: dict[str, dict[ChatLanguage, TranslationValue]] = {
         "pt": "Não posso ajudar com esse pedido. Posso ajudar com a visita e com as peças do museu.",
         "en": "I can't help with that request. I can help with the visit and with the museum's objects.",
     },
+    "message.museum_info_reply": {
+        "pt": "Não tenho aqui os horários, os preços nem os contactos atualizados do museu: o melhor é consultar o site oficial. Posso ajudar com as peças e com esta visita.",
+        "en": "I do not have the museum's current opening hours, prices or contacts here: please check its official website. I can help with the objects and with this tour.",
+    },
+    "message.museum_info_location_reply": {
+        "pt": "O museu fica em {address}. Para saber como chegar, os horários e os preços, o melhor é consultar o site oficial.",
+        "en": "The museum is at {address}. For directions, opening hours and prices, please check its official website.",
+    },
     "message.tour_location_unknown": {
         "pt": (
             "Ainda não sei em que ponto da visita está: a visita virtual não me indicou a sua posição. "

@@ -1,12 +1,12 @@
 """Casos de medição do reconhecimento de listagens do acervo.
 
-Não é um teste automático: precisa do modelo real. Mede-se com os dois prompts de
-app/prompts/query_planner_prompts.py (build_listing_request_prompt e
-build_listing_guard_prompt), temperatura 0, duas execuções; resultado de 2026-11-17 em
-docs/listagens-do-acervo.md. Qualquer alteração a um dos prompts repete a medição.
+Não é um teste automático: precisa do modelo real. Mede-se com scripts/medir_funcoes.py, que
+passa cada mensagem pelo chat até à pesquisa; resultado de 2026-12-07 em docs/funcoes-no-chat.md
+(até essa data mediam-se os dois prompts das listagens, docs/listagens-do-acervo.md). Qualquer
+alteração às funções (app/services/function_calls.py) repete a medição.
 
-Uma mensagem é listagem quando a primeira pergunta devolve a letra esperada (B a H) e a
-segunda devolve «B» (não nomeia nada). Às mensagens abaixo juntam-se, como pedidos
+Uma mensagem é listagem quando o modelo escolhe a função list_values com o campo da letra
+esperada (B a H, LISTING_LETTERS) e a mensagem tem a palavra do que se lista. Às mensagens abaixo juntam-se, como pedidos
 normais, as 115 da checklist do MNAA, as do benchmark de 114 perguntas e as de
 tests/request_reading_cases.py (129 distintas): nenhuma pode ser apanhada.
 

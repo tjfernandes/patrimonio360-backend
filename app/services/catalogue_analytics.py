@@ -78,7 +78,7 @@ class ListingFacet:
     top: int            # quantos valores se mostram
 
 
-# Letra da resposta de build_listing_request_prompt -> o que se lista.
+# Letra -> o que se lista. As letras vêm do campo `field` da função list_values (function_calls.LISTING_LETTERS).
 LISTING_FACETS: dict[str, ListingFacet] = {
     "B": ListingFacet("creators", "creator_ids", 15),
     "C": ListingFacet("categories", "category", 40),
@@ -101,6 +101,12 @@ def fold(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", stripped).strip()
 
 
+def content_words(text: str) -> list[str]:
+    """As palavras de um pedido que dizem alguma coisa (sem acentos): de fora ficam as de ligação, os
+    verbos de pedido e os nomes genéricos («peças», «museu», «século»), e as de menos de quatro letras."""
+    return [word for word in dict.fromkeys(fold(text).split()) if len(word) >= 4 and word not in _STOPWORDS]
+
+
 def parse_catalogue_analytics(message: str) -> AnalyticsQuery | None:
     """Tipo, assunto e âmbito de uma pergunta analítica; None se não for uma."""
     folded = fold(message)
@@ -109,10 +115,27 @@ def parse_catalogue_analytics(message: str) -> AnalyticsQuery | None:
     kind = next((name for name, pattern in _PATTERNS if pattern.search(folded)), None)
     if kind is None:
         return None
+    return _query(kind, folded)
+
+
+def _query(kind: str, folded: str) -> AnalyticsQuery:
     in_tour = bool(_TOUR_SCOPE.search(folded))
     rest = _TOUR_SCOPE.sub(" ", folded)
     subject = " ".join(token for token in rest.split() if token not in _STOPWORDS and not token.isdigit())
     return AnalyticsQuery(kind=kind, subject=subject, in_tour=in_tour)
+
+
+_COUNT_WORDS = re.compile(r"\b(?:quantas|quantos|how\s+many|numero|total|contagem|number)\b")
+
+
+def count_query(message: str) -> AnalyticsQuery | None:
+    """Uma contagem que as regras de cima não apanham («Há quantas peças do século XVII?»), para quando
+    o modelo já disse que o pedido é uma contagem (função count_artworks). None se a mensagem não tem
+    uma palavra de contagem: a escolha do modelo sozinha não chega."""
+    folded = fold(message)
+    if not folded or _NOT_ANALYTICS.search(folded) or not _COUNT_WORDS.search(folded):
+        return None
+    return _query(COUNT, folded)
 
 
 def roman(century: int) -> str:

@@ -104,18 +104,6 @@ def _refazer_visual(c):
             lambda d: dobrar(d.get("resposta")) in ("sim", "a"))
 
 
-def _refazer_listagem(c):
-    from app.prompts.query_planner_prompts import build_listing_guard_prompt, build_listing_request_prompt
-    m = _mensagem(c)
-    if m is None:
-        return None
-    if "A mensagem nomeia alguma coisa?" in c["prompt"]:   # a segunda pergunta: B deixava passar a listagem
-        return (build_listing_guard_prompt(message=m), lambda d: str(d.get("nomeia", "")).strip().upper()[:1] == "B",
-                lambda d: dobrar(d.get("geral")) == "sim")
-    letra = lambda d: str(d.get("resposta", "")).strip().upper()[:1]   # noqa: E731
-    return build_listing_request_prompt(message=m), letra, letra
-
-
 def _refazer_cartoes(c):
     from app.prompts.chat_prompts import build_card_preselection_prompt
     g = re.match(r"^.*?\n\nCARTÕES:\n(?P<cartoes>.*)\n\nPEDIDO DO VISITANTE: (?P<pedido>.*?)\n\nIndica os cartões", c["prompt"], re.S)
@@ -133,7 +121,7 @@ def _refazer_cartoes(c):
 
 
 REFAZER = {"leitura_do_pedido": _refazer_leitura, "reescrita_da_pesquisa": _refazer_reescrita, "resolucao_do_seguimento": _refazer_seguimento,
-           "intencao_visual": _refazer_visual, "leitura_de_listagem": _refazer_listagem, "pre_selecao_dos_cartoes": _refazer_cartoes}
+           "intencao_visual": _refazer_visual, "pre_selecao_dos_cartoes": _refazer_cartoes}
 TOKENS = {"leitura_do_pedido": 200, "pre_selecao_dos_cartoes": 300}
 
 

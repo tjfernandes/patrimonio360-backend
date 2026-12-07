@@ -52,7 +52,8 @@ class TestDraftWithSummaries(_Base):
         self.assertEqual(len(per_piece), 3)   # um pedido por ficha, só com ela
         for prompt in per_piece:
             self.assertEqual(prompt.count("Título: "), 1)
-            self.assertIn("no máximo 20 palavras ao todo", prompt)
+            self.assertIn("no máximo 25 palavras ao todo", prompt)
+            self.assertIn("O visitante pediu:\n«esculturas de barro»", prompt)
             self.assertNotIn("Na visita virtual", prompt)
         opening = [prompt for prompt in thinker.prompts if "FICHAS:\n" in prompt]
         self.assertEqual(len(opening), 1)
@@ -66,6 +67,40 @@ class TestDraftWithSummaries(_Base):
         # sem frase do modelo nem descrição na ficha, o cartão fica sem texto
         self.assertEqual(self._draft(_Thinker(fail={"Sem descrição"}), [_card("x", "1 Esc", "Sem descrição"), CARDS[0]]).summaries,
                          [None, "frase da peça Fé."])
+
+    def test_a_sentence_that_says_what_was_asked_without_the_record_is_written_again(self) -> None:
+        # a ficha da Fé não fala de barro: a frase que o diz não serve, e pede-se outra sem o pedido
+        class _Copies(_Thinker):
+            async def generate(self, *, message, **kwargs):
+                response = await super().generate(message=message, **kwargs)
+                if "FICHA:\n" in message and "O visitante pediu" in message and "Título: Fé " in message:
+                    response.parsed_json["frase"] = "Escultura de barro que representa a Fé."
+                return response
+
+        thinker = _Copies()
+        service = self._service_with(thinker)
+        draft = asyncio.run(service._draft_answer(user_message="esculturas de barro", cards=CARDS, language="pt"))
+        self.assertEqual(draft.summaries[0], "frase da peça Fé.")
+        about_faith = [prompt for prompt in thinker.prompts if "FICHA:\n" in prompt and "Título: Fé " in prompt]
+        self.assertEqual(["O visitante pediu" in prompt for prompt in about_faith], [True, False])
+        self.assertEqual(sum("FICHA:\n" in prompt for prompt in thinker.prompts), 4)   # as outras duas ficam como vieram
+        words = service._asked_words_without_record
+        record = "Título: Retrato de senhora | Categoria: Pintura\nAspeto na fotografia: motivos: vestido branco, jóia, fieira de pérolas"
+        self.assertEqual(words("Retrato de senhora com colar e vestido branco.", "retratos de senhoras com colares", record), ["colares"])
+        self.assertEqual(words("Retrato de senhora com uma fieira de pérolas.", "retratos de senhoras com colares de pérolas", record), [])
+        # as palavras do pedido que não dizem nada («mostra-me», «peças», «século») não contam
+        self.assertEqual(words("Esta pintura do século XVI mostra uma senhora.", "Mostra-me peças do século XVI", record), [])
+
+    def test_in_english_a_question_about_looks_goes_without_the_request(self) -> None:
+        # a ficha está em português e a frase em inglês: não há como conferir, e o pedido não vai (como antes)
+        thinker = _Thinker()
+        service = self._service_with(thinker)
+        facts = {CARDS[0].artifact_id: "motivos: mulher, cruz"}
+        for language, sent in (("en", False), ("pt", True)):
+            thinker.prompts.clear()
+            asyncio.run(service._draft_card_sentence(CARDS[0], user_message="statues with a cross", language=language, visual_facts=facts))
+            self.assertIn("Aspeto na fotografia: ", thinker.prompts[0])
+            self.assertEqual("«statues with a cross»" in thinker.prompts[0], sent, language)
 
     def test_the_authors_opening_is_the_text(self) -> None:
         thinker = _Thinker()
@@ -107,15 +142,19 @@ class TestDraftWithSummaries(_Base):
     def test_prompts(self) -> None:
         sentence = build_draft_sentence_prompt(user_message="pinturas com barcos", card="FICHA-DE-TESTE")
         self.assertIn("«pinturas com barcos»", sentence)
+        # a frase responde ao pedido quanto a essa peça; sem nada na ficha sobre o pedido, diz o que a peça é
+        self.assertIn("responde ao pedido do visitante quanto a esta peça, com o que a ficha tem sobre o que ele pediu", sentence)
+        self.assertIn("não digas que a peça o tem nem que não o tem: diz só, brevemente, o que a peça é", sentence)
         self.assertIn("mesmo quando não é o que foi pedido", sentence)
         self.assertIn("só com o que está na ficha", sentence)
         self.assertIn("nunca com o gerúndio", sentence)
         self.assertIn("não fales da visita virtual", sentence)
         self.assertTrue(sentence.endswith('Responde só com JSON: {"frase": "..."}\n\nFICHA:\nFICHA-DE-TESTE'))
-        # pergunta pelo aspeto: o pedido não vai, nem a instrução que fala dele
+        # sem o pedido (a frase que se pede outra vez): não vai, nem a instrução que fala dele
         visual = build_draft_sentence_prompt(user_message=None, card="x")
         self.assertNotIn("O visitante pediu", visual)
         self.assertNotIn("o pedido", visual)
+        self.assertIn("diz brevemente o que a peça é, em uma ou duas frases curtas", visual)
         opening = build_draft_opening_prompt(user_message="Quem pintou as Tentações?", cards="FICHA-DE-TESTE")
         self.assertIn("Se o visitante perguntou quem, quando, onde ou se há, a frase responde a isso", opening)
         self.assertIn("não fale de nenhuma em particular", opening)
@@ -126,7 +165,9 @@ class TestDraftWithSummaries(_Base):
         for prompt in (sentence, visual, opening):
             self.assertNotIn("livro", prompt)
             self.assertNotIn("por exemplo", prompt)
-        self.assertIn("at most 20 words in all", build_draft_sentence_prompt(user_message="boats", card="x", language="en"))
+        english = build_draft_sentence_prompt(user_message="boats", card="x", language="en")
+        self.assertIn("at most 25 words in all", english)
+        self.assertIn("answer the visitor's request as far as this object goes", english)
         self.assertIn("speaks of none in particular", build_draft_opening_prompt(user_message="boats", cards="x", language="en"))
 
 
