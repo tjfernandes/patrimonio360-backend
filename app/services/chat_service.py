@@ -52,6 +52,8 @@ from app.services.catalogue_analytics import (
 )
 from app.prompts.chat_prompts import (
     build_draft_opening_prompt,
+    build_plain_opening_prompt,
+    build_term_opening_prompt,
     build_draft_sentence_prompt,
     build_describe_artifact_prompt,
     build_final_answer_prompt_v2,
@@ -66,6 +68,7 @@ from app.services.author_cards import (
     AuthorDirectory,
     AuthorGroup,
     author_candidates,
+    author_named,
     build_author_directory,
     fold,
     is_unknown_author,
@@ -3176,7 +3179,8 @@ class ChatService:
         return str(request.get("resolved_query") or "").strip() if isinstance(request, dict) else ""
 
     async def _author_card_for_response(
-        self, payload: ChatMessageRequest, response: ChatMessageResponse, *, details: dict[str, Any] | None = None
+        self, payload: ChatMessageRequest, response: ChatMessageResponse, *, details: dict[str, Any] | None = None,
+        group: AuthorGroup | None = None, group_message: str | None = None,
     ) -> ChatAuthorCard | None:
         """A ficha do autor de quem a mensagem fala, ou None.
 
@@ -3187,7 +3191,10 @@ class ChatService:
         em «paisagens do Porto» é um lugar; em «quadros de Silva Porto» é um
         artista): só com a resposta A a ficha é junta. Os dados são os do
         índice de autores; artifact_count, o das fichas das peças;
-        in_tour_count, o dos alvos de navegação (_author_in_tour_count)."""
+        in_tour_count, o dos alvos de navegação (_author_in_tour_count).
+
+        `group`: o autor já está decidido (veio no campo `author` da função e a pesquisa filtrou por ele);
+        não se procura nem se pergunta, só se junta a ficha. `group_message` é a mensagem que a função leu."""
         if response.status != "ok" or not response.artifact_results:
             return None
         if response.response_format is not None and response.response_format.type != "text":
@@ -3198,6 +3205,19 @@ class ChatService:
         scope = response.search_scope
         museum_slug = (scope.museum_slug if scope is not None else None) or payload.museum_slug
         museum_id = (scope.museum_id if scope is not None else None) or self._resolve_museum_id(payload)
+        if group is not None:
+            if not {author_id for card in response.artifact_results for author_id in (card.creator_ids or [])}.intersection(group.ids):
+                return None  # nenhum cartão é dele: sem ficha, como sempre
+            message = (group_message or message).strip()
+            if details is not None:
+                details["words"] = words_in_message(message, group) or group.name
+                details["message"] = message
+            log_event(
+                logger, logging.INFO, "chat.author_card.decision",
+                conversation_id=response.conversation_id, query_id=response.query_id,
+                author=group.name, words=details["words"] if details is not None else None, answer="função",
+            )
+            return await self._author_card_of(group, museum_slug=museum_slug, museum_id=museum_id, response=response)
         directory = await self._author_directory(museum_slug=museum_slug, museum_id=museum_id)
         shown_ids = {author_id for card in response.artifact_results for author_id in (card.creator_ids or [])}
         shown = [group for group in directory.groups if shown_ids.intersection(group.ids)]
@@ -3217,6 +3237,24 @@ class ChatService:
         words = words_in_message(message, group)
         if not words:
             return None
+        answer = await self._what_the_words_name(message=message, words=words)
+        if answer is None:
+            return None
+        log_event(
+            logger, logging.INFO, "chat.author_card.decision",
+            conversation_id=response.conversation_id, query_id=response.query_id,
+            author=group.name, words=words, answer=answer,
+        )
+        if answer != "A":
+            return None
+        if details is not None:
+            details["words"] = words  # as palavras do visitante, para «só peças do autor»
+            details["message"] = message  # a mensagem, ou o pedido resolvido de um seguimento
+        return await self._author_card_of(group, museum_slug=museum_slug, museum_id=museum_id, response=response)
+
+    async def _what_the_words_name(self, *, message: str, words: str) -> str | None:
+        """O que «words» é na mensagem: a letra que o modelo de pré-processamento responde
+        (build_author_name_prompt; «A» é um artista), ou None se a pergunta falhou."""
         try:
             llm_response = await self.preprocess_llm_service.generate(
                 step="ficha_do_autor",
@@ -3230,17 +3268,12 @@ class ChatService:
         except Exception as exc:  # noqa: BLE001
             log_event(logger, logging.WARNING, "chat.author_card.llm_error", error=exc)
             return None
-        answer = str(data.get("resposta") or "").strip().upper()[:1] if isinstance(data, dict) else ""
-        log_event(
-            logger, logging.INFO, "chat.author_card.decision",
-            conversation_id=response.conversation_id, query_id=response.query_id,
-            author=group.name, words=words, answer=answer,
-        )
-        if answer != "A":
-            return None
-        if details is not None:
-            details["words"] = words  # as palavras do visitante, para «só peças do autor»
-            details["message"] = message  # a mensagem, ou o pedido resolvido de um seguimento
+        return str(data.get("resposta") or "").strip().upper()[:1] if isinstance(data, dict) else ""
+
+    async def _author_card_of(
+        self, group: AuthorGroup, *, museum_slug: str, museum_id: str | None, response: ChatMessageResponse
+    ) -> ChatAuthorCard:
+        """A ficha de um autor do museu, com os dados do índice de autores."""
         try:
             docs = await self.opensearch_gateway.fetch_authors_by_ids(author_ids=list(group.ids))
         except Exception as exc:  # noqa: BLE001
@@ -4047,6 +4080,7 @@ class ChatService:
         language: str | None,
         visual_facts: dict[str, str] | None = None,
         fixed_opening: str | None = None,
+        term: str | None = None,
     ) -> AnswerDraft:
         """O rascunho de uma resposta com vários cartões: a abertura e uma frase
         muito breve por cartão, escritas pelo modelo de pré-processamento.
@@ -4057,22 +4091,24 @@ class ChatService:
         virtual. Uma frase que falhe, demore ou venha vazia dá lugar à
         primeira frase da descrição da ficha; a abertura, a uma frase feita.
         `fixed_opening` é a abertura das respostas por autor (os números do
-        catálogo): não se pede outra.
+        catálogo): não se pede outra. `term` é o termo de uma pergunta «o que é…?»
+        (explain_term), quando os cartões são as peças cujas fichas falam dele.
 
         As frases vão nos cartões (`summaries`) e o rascunho não tem lista: a
         abertura responde ao que foi perguntado e é o texto todo."""
         started = time.monotonic()
         english = normalize_language(language) == "en"
 
+        opening_info: dict[str, object] = {}
+
         async def opening() -> str:
             if fixed_opening:
                 return fixed_opening
-            return await self._draft_ask(
-                build_draft_opening_prompt(
-                    user_message=user_message, cards=self._draft_cards_text(cards, visual_facts), language=language,
-                ),
-                "abertura", 150, clean=lambda value: self._without_gerund(self._draft_sentence(value, limit=300)),
+            written, info = await self._draft_opening(
+                user_message=user_message, cards_text=self._draft_cards_text(cards, visual_facts), language=language, term=term,
             )
+            opening_info.update(info)
+            return written
 
         written_opening, *sentences = await asyncio.gather(
             opening(),
@@ -4090,6 +4126,7 @@ class ChatService:
         summaries = [
             self._card_summary_or_record(card, written, language=language) for card, written in zip(cards, sentences)
         ]
+        info.update(opening_info)
         if not written_opening:
             info["opening"] = "fallback"
             written_opening = "Here is what I found." if english else "Encontrei estas peças."
@@ -4098,6 +4135,39 @@ class ChatService:
         return AnswerDraft(
             opening=written_opening, summaries=summaries, fixed_opening=bool(fixed_opening), info=info
         )
+
+    # uma abertura que diz que não há o que foi pedido («Não temos…», «Não existem…», «nenhuma das peças…»)
+    _OPENING_DENIES = re.compile(
+        r"\b(?:n[aã]o (?:temos|h[aá]|tem|encontr\w+|existem?|disp\w+|possu\w+)|nenhum\w*|sem (?:pe[cç]as|resultados)"
+        r"|(?:we|i) (?:do not|don't|did not|didn't|could not|couldn't) (?:have|find)|there (?:are|is) no|none of|no such)\b",
+        re.IGNORECASE,
+    )
+
+    async def _draft_opening(
+        self, *, user_message: str, cards_text: str, language: str | None, term: str | None = None
+    ) -> tuple[str, dict[str, object]]:
+        """A abertura de uma resposta com cartões, e o que se passou ao escrevê-la.
+
+        O modelo propõe e o backend confere: uma abertura que nega («Não temos biombos japoneses») vai ao
+        lado de cartões que a pesquisa encontrou, e o modelo só viu essas fichas, não o museu. Essa não
+        segue: pede-se outra, sem o pedido, que diga só o que as peças são. Vazio: fica a frase feita."""
+        clean = lambda value: self._without_gerund(self._draft_sentence(value, limit=300))  # noqa: E731
+        info: dict[str, object] = {}
+        if term:
+            info["opening_term"] = term
+            prompt = build_term_opening_prompt(user_message=user_message, term=term, cards=cards_text, language=language)
+        else:
+            prompt = build_draft_opening_prompt(user_message=user_message, cards=cards_text, language=language)
+        written = await self._draft_ask(prompt, "abertura", 150, clean=clean)
+        if written and self._OPENING_DENIES.search(written):
+            log_event(logger, logging.INFO, "chat.opening.asked_again", request=user_message[:120], denied=written)
+            info["asked_again"] = written
+            written = await self._draft_ask(
+                build_plain_opening_prompt(cards=cards_text, language=language), "abertura", 150, clean=clean
+            )
+            if written and self._OPENING_DENIES.search(written):
+                written = ""
+        return written or "", info
 
     async def _results_page_card_summaries(
         self, *, request: dict[str, Any], cards: list[ArtifactResult], language: str | None
@@ -4317,6 +4387,24 @@ class ChatService:
         )
         return text
 
+    async def _asks_only_for_author(self, *, message: str, words: str) -> str | None:
+        """O visitante quer só as obras do autor que «words» nomeia? A letra que o modelo de pré-processamento
+        responde (build_author_only_prompt; «A» é sim), ou None se a pergunta falhou."""
+        try:
+            llm_response = await self.preprocess_llm_service.generate(
+                step="so_pecas_do_autor",
+                message=build_author_only_prompt(message=message, words=words),
+                response_format=ResponseFormatObject(type="json_object"),
+                system_prompt=None,
+                model_override=None,
+                max_tokens=120,  # com a linha «o que pede» antes da letra
+            )
+            data = llm_response.parsed_json
+        except Exception as exc:  # noqa: BLE001
+            log_event(logger, logging.WARNING, "chat.author_only.llm_error", error=exc)
+            return None
+        return str(data.get("resposta") or "").strip().upper()[:1] if isinstance(data, dict) else ""
+
     async def _author_only_results(
         self,
         payload: ChatMessageRequest,
@@ -4326,9 +4414,13 @@ class ChatService:
         message: str | None = None,
         write_reply: bool = True,
         outcome: dict[str, Any] | None = None,
+        decided: bool = False,
     ) -> ChatMessageResponse:
         """Com a ficha do autor na resposta: se o visitante quer as obras desse
         autor, os cartões passam a ser só de peças dele.
+
+        `decided`: já se sabe que quer (o autor veio no campo `author` da função e a pesquisa filtrou por
+        ele); a pergunta ao modelo não se faz e o resto é igual.
 
         Quem decide é o modelo de pré-processamento (build_author_only_prompt):
         «obras de Cranach e de Holbein» ou «pintores parecidos com Silva Porto»
@@ -4359,20 +4451,9 @@ class ChatService:
         kept = [card for card in response.artifact_results if wanted.intersection(card.creator_ids or [])]
         if not kept:
             return response
-        try:
-            llm_response = await self.preprocess_llm_service.generate(
-                step="so_pecas_do_autor",
-                message=build_author_only_prompt(message=message, words=words),
-                response_format=ResponseFormatObject(type="json_object"),
-                system_prompt=None,
-                model_override=None,
-                max_tokens=120,  # com a linha «o que pede» antes da letra
-            )
-            data = llm_response.parsed_json
-        except Exception as exc:  # noqa: BLE001
-            log_event(logger, logging.WARNING, "chat.author_only.llm_error", error=exc)
+        answer = "A" if decided else await self._asks_only_for_author(message=message, words=words)
+        if answer is None:
             return response
-        answer = str(data.get("resposta") or "").strip().upper()[:1] if isinstance(data, dict) else ""
         log_event(
             logger, logging.INFO, "chat.author_only.decision",
             conversation_id=response.conversation_id, query_id=response.query_id,
@@ -4494,7 +4575,8 @@ class ChatService:
         return True
 
     async def _author_before_answer(
-        self, payload: ChatMessageRequest, provisional: ChatMessageResponse
+        self, payload: ChatMessageRequest, provisional: ChatMessageResponse, *,
+        group: AuthorGroup | None = None, group_only: bool = False, group_message: str | None = None,
     ) -> dict[str, Any]:
         """A ficha do autor e «só peças do autor», com os cartões que a pesquisa
         vai mostrar e antes de a resposta ser escrita.
@@ -4505,7 +4587,11 @@ class ChatService:
         a ficha (ou None), se os cartões ficaram só do autor, e a resposta
         provisória com os cartões que ficam. Uma falha é «sem ficha» ou
         «cartões como estavam»: o passo de depois já não corre, para o texto
-        nunca ser escrito duas vezes."""
+        nunca ser escrito duas vezes.
+
+        `group` é o autor que a função trouxe (_function_scope): o modelo já disse que é um artista e, antes
+        da pesquisa, se o visitante quer só as obras dele (`group_only`; a pesquisa já filtrou por ele). As
+        duas perguntas não se repetem."""
         decided = getattr(self, "_author_decided_query_ids", None)
         if decided is None:
             decided = self._author_decided_query_ids = set()
@@ -4516,20 +4602,21 @@ class ChatService:
         details: dict[str, Any] = {}
         try:
             author = await asyncio.wait_for(
-                self._author_card_for_response(payload, provisional, details=details), timeout=6.0
+                self._author_card_for_response(payload, provisional, details=details, group=group, group_message=group_message),
+                timeout=6.0,
             )
         except Exception as exc:  # noqa: BLE001
             log_event(logger, logging.WARNING, "chat.author_card.error", error=exc)
             author = None
-        if author is None:
-            return {"author": None, "applied": False, "response": provisional}
+        if author is None or (group is not None and not group_only):
+            return {"author": author, "applied": False, "response": provisional}
         response = provisional.model_copy(update={"author": author})
         outcome: dict[str, Any] = {}
         try:
             response = await asyncio.wait_for(
                 self._author_only_results(
                     payload, response, words=str(details.get("words") or ""), message=details.get("message"),
-                    write_reply=False, outcome=outcome,
+                    write_reply=False, outcome=outcome, decided=group is not None,
                 ),
                 timeout=8.0,
             )
@@ -5558,11 +5645,11 @@ class ChatService:
         # uma contagem, uma informação prática, conversa) e o backend executa. A mensagem vai já completa
         # (num seguimento, o pedido reescrito). Sem uma chamada que sirva, segue como uma pesquisa.
         function_call: FunctionCall | None = None
+        function_message = reading_request or payload.message
         if (
             requested_format.type == "text"
             and not self._selected_artifact_from_metadata(payload.metadata if isinstance(payload.metadata, dict) else None)
         ):
-            function_message = reading_request or payload.message
             function_call = await self._choose_function(
                 message=function_message, museum_name=payload.museum_name,
                 museum_slug=payload.museum_slug, museum_id=self._resolve_museum_id(payload),
@@ -5771,6 +5858,9 @@ class ChatService:
         # O tipo de peça que o visitante disse («pinturas com barcos»): a função trouxe-o e a mensagem tem
         # a palavra. Filtra pela categoria do catálogo; se assim não houver nada, procura-se sem ele.
         function_category = ""
+        function_scope: dict[str, Any] = self._no_function_scope()
+        function_author: AuthorGroup | None = None
+        function_ids: set[str] | None = None
         if function_call is not None and function_call.name == function_calls.SEARCH:
             function_category = str(function_call.args.get("type") or "")
             if function_category:
@@ -5964,12 +6054,33 @@ class ChatService:
             router_decision["rewritten_query"] = retrieval_query
             await self._emit_status(status_cb, "status.searching_collection", language=language)
             retrieval_started_at = time.monotonic()
-            async def retrieve_text(filters: dict[str, Any]):
+            # O que os outros campos da função dizem à pesquisa: o material e o autor de search_artworks, o
+            # título e o número de inventário de get_artwork, o termo de explain_term.
+            try:
+                function_scope = await asyncio.wait_for(
+                    self._function_scope(
+                        function_call, message=function_message, museum_slug=search_museum_slug, museum_id=search_museum_id,
+                    ),
+                    timeout=self._FUNCTION_SCOPE_TIMEOUT_SECONDS,
+                )
+            except Exception as exc:  # noqa: BLE001 — sem filtros, a pesquisa corre como sempre
+                log_event(logger, logging.WARNING, "chat.function_scope.error", conversation_id=conversation_id, query_id=query_id, error=exc)
+                function_scope = self._no_function_scope()
+            # o autor filtra só quando o visitante quer só as obras dele
+            function_author = function_scope["author"] if function_scope["author_only"] else None
+            function_ids = function_scope["ids"]
+
+            async def retrieve_text(filters: dict[str, Any], *, scoped: bool = True):
                 return await self._retrieve_context(
                     museum_slug=search_museum_slug,
                     museum_id=search_museum_id,
                     query=retrieval_query,
-                    filters=filters,
+                    filters=(
+                        {**filters, "creator_ids": list(function_author.ids)}
+                        if scoped and function_author is not None else filters
+                    ),
+                    only_ids=function_ids if scoped else None,
+                    inventory_number=function_scope["inventory_number"],
                     sort=effective_sort,
                     result_window_size=text_results_window_size,
                     # Lido na mensagem do utilizador, nao na rewritten do router
@@ -5981,13 +6092,26 @@ class ChatService:
                 )
 
             retrieval_context, retrieved_docs_count, retrieved_docs, retrieval_request = await retrieve_text(effective_filters)
-            if function_category and not retrieved_docs_count:
-                # nada desse tipo: procura-se outra vez sem o filtro do tipo
+            if not retrieved_docs_count and (function_category or function_author is not None or function_ids is not None):
+                # nada com os campos da função: procura-se outra vez sem eles
+                log_event(
+                    logger, logging.INFO, "chat.function_filters.dropped", conversation_id=conversation_id, query_id=query_id,
+                    type=function_category or None, read_as=function_scope["read_as"],
+                )
                 effective_filters = {key: value for key, value in effective_filters.items() if key != "category"}
-                function_category = ""
-                retrieval_context, retrieved_docs_count, retrieved_docs, retrieval_request = await retrieve_text(effective_filters)
+                function_category, function_author, function_ids = "", None, None
+                function_scope = {**self._no_function_scope(), "inventory_number": function_scope["inventory_number"]}
+                retrieval_context, retrieved_docs_count, retrieved_docs, retrieval_request = await retrieve_text(
+                    effective_filters, scoped=False
+                )
+            if str(retrieval_request.get("kind") or "") != "text":
+                # a ficha veio pelo número de inventário ou é a apresentação do museu: os filtros não entraram
+                function_author, function_ids = None, None
+                function_scope = self._no_function_scope()
             if function_category:
                 retrieval_request["function_type_filter"] = function_category
+            if function_scope["read_as"]:
+                retrieval_request["function_filters"] = dict(function_scope["read_as"])
             retrieval_request["museum_slug"] = search_museum_slug
             retrieval_request["search_scope"] = search_scope.model_dump(mode="json")
             retrieval_request["resolved_query"] = retrieval_query
@@ -6003,6 +6127,8 @@ class ChatService:
                 str(retrieval_request.get("kind") or "") == "text"
                 and not self._is_treasure_list_request(retrieval_request)
                 and not retrieval_request.get("enriched_filter")
+                # nem com as obras de um autor: as legendas trariam peças de outros
+                and function_author is None
             ):
                 multimodal_outcome = await self._maybe_fuse_text_to_image(
                     query_text=retrieval_query,
@@ -6016,10 +6142,15 @@ class ChatService:
             if multimodal_outcome is not None:
                 visual_caption_ranks = self._caption_branch_ranks(multimodal_outcome)
                 retrieved_docs = list(multimodal_outcome.docs)
-                if function_category:
-                    # as legendas das fotografias trazem peças de outros tipos: ficam as do tipo pedido
-                    of_type = [doc for doc in retrieved_docs if fold_request(str(doc.get("category") or "")) == function_category]
-                    retrieved_docs = of_type or retrieved_docs
+                if function_category or function_ids is not None:
+                    # as legendas das fotografias trazem peças de outros tipos e de fora do que a função pediu
+                    # (o material, o título): ficam as que cabem
+                    fitting = [
+                        doc for doc in retrieved_docs
+                        if (not function_category or fold_request(str(doc.get("category") or "")) == function_category)
+                        and (function_ids is None or str(doc.get("artifact_id") or "") in function_ids)
+                    ]
+                    retrieved_docs = fitting or retrieved_docs
                 retrieved_docs_count = len(retrieved_docs)
                 context_top_k = max(self.settings.CHAT_RETRIEVAL_TOP_K, 1)
                 retrieval_context = self._format_docs_for_prompt(
@@ -6195,13 +6326,28 @@ class ChatService:
             if not visual_facts:
                 # sem o aspeto no cartão, o modelo não tinha como as escolher
                 visual_extra_candidates = []
-        if (
+        # Um conjunto que a função já fechou (as obras de um autor, as peças com um título, as fichas que
+        # falam de um termo) é todo o que foi pedido: os cartões da página ficam escolhidos sem perguntar ao
+        # modelo. Em produção a escolha deixava «Quem foi Gregório Lopes?» e «Fala-me do estilo manuelino»
+        # sem cartão nenhum (2026-12-07).
+        function_closed_set = function_author is not None or any(key in function_scope["read_as"] for key in ("title", "term"))
+        chooses_cards = (
             requested_format.type == "text"
             and retrieval_kind_for_log != "anchored_similarity"
             and results_page <= 1
             and len(paged_artifact_results) > 1
             and not self._is_treasure_list_request(retrieval_request)
-        ):
+        )
+        if chooses_cards and function_closed_set:
+            preselection = {
+                "rule": "preselect", "function_closed_set": True,
+                "shown_before": len(paged_artifact_results), "shown_after": len(paged_artifact_results),
+            }
+            log_event(
+                logger, logging.INFO, "chat.card_preselection",
+                conversation_id=conversation_id, query_id=query_id, **preselection,
+            )
+        elif chooses_cards:
             widened = preselect_candidates > len(paged_artifact_results) and len(artifact_results) > len(paged_artifact_results)
             candidate_results = artifact_results[:preselect_candidates] if widened else paged_artifact_results
             preselect_message = str(router_decision.get("rewritten_query") or "").strip() or original_message
@@ -6310,7 +6456,10 @@ class ChatService:
         ):
             author_first = await self._author_before_answer(
                 payload,
-                ChatMessageResponse(
+                group=function_scope["author"],
+                group_only=bool(function_scope["author_only"]),
+                group_message=function_message,
+                provisional=ChatMessageResponse(
                     conversation_id=conversation_id,
                     query_id=query_id,
                     response_format=requested_format,
@@ -6488,6 +6637,8 @@ class ChatService:
                     user_message=draft_question,
                     cards=paged_artifact_results, language=language, visual_facts=visual_facts,
                     fixed_opening=author_opening,
+                    # «O que é um biombo?»: os cartões são as peças cujas fichas falam do termo
+                    term=function_scope["term"],
                 )
                 log_event(
                     logger, logging.INFO, "chat.draft",
@@ -8078,10 +8229,114 @@ class ChatService:
             cache[cache_key] = [(str(label), int(count or 0)) for label, count in result.get("values") or []]
         return cache[cache_key]
 
+    async def _function_scope(
+        self, call: FunctionCall | None, *, message: str, museum_slug: str, museum_id: str | None
+    ) -> dict[str, Any]:
+        """O que os campos da função dizem à pesquisa, depois de conferidos com os dados do museu.
+
+        search_artworks: o `material` passa a ser as peças que o têm (o material normalizado dos campos
+        enriquecidos, mais as fichas que o escrevem) e o `author`, o autor do museu com esse nome.
+        get_artwork: o `inventory_number` vai buscar a ficha; sem ele, o `title` passa a ser as peças com
+        esse título. explain_term: as peças cujas fichas falam do termo.
+
+        O autor é o passo «só peças do autor» feito antes da pesquisa: com o nome confirmado na lista de
+        autores do museu, o modelo diz se o visitante quer só as obras dele (build_author_only_prompt;
+        «obras de Cranach e de Holbein» e «parecidas com as de Zurbarán» não são). Com «A» a pesquisa
+        filtra pelo autor. Depois da pesquisa já não se pergunta nada (_author_before_answer).
+
+        Devolve {"ids": as peças a que a pesquisa fica restrita, ou None; "author": AuthorGroup ou None;
+        "author_only": se a pesquisa filtra por ele; "inventory_number"; "term": o termo, quando há fichas
+        que falam dele; "read_as": o que ficou, para o registo}. Um campo que os dados não confirmam não
+        filtra: a pesquisa corre como sem ele. Uma falha é «sem filtros»."""
+        scope: dict[str, Any] = self._no_function_scope()
+        if call is None or not museum_id:
+            return scope
+        args, read_as = call.args, scope["read_as"]
+
+        async def with_text(text: str, fields: list[str]) -> list[str]:
+            return await self.opensearch_gateway.artifact_ids_with_text(museum_id=museum_id, text=text, fields=fields)
+
+        async def author(name: str, *, said_by_model: bool) -> bool:
+            """Regista o autor do museu que o nome diz e se a pesquisa filtra por ele; False sem autor.
+            `said_by_model`: o modelo pôs o nome no campo `author`. Num termo de explain_term («Quem foi a
+            rainha D. Amélia?») ainda não se sabe se é um artista: pergunta-se (build_author_name_prompt)."""
+            group = author_named(name, await self._author_directory(museum_slug=museum_slug, museum_id=museum_id)) if name else None
+            if group is None:
+                return False
+            words = words_in_message(message, group) or name
+            if not said_by_model and await self._what_the_words_name(message=message, words=words) != "A":
+                return False
+            answer = await self._asks_only_for_author(message=message, words=words)
+            if answer is None:
+                return False  # a pergunta falhou: o autor decide-se depois da pesquisa, como sempre
+            scope["author"], scope["author_only"] = group, answer == "A"
+            read_as["author"] = {"name": group.name, "only": answer == "A"}
+            return True
+
+        try:
+            if call.name == function_calls.SEARCH:
+                material = str(args.get("material") or "").strip()
+                if material:
+                    vocabulary = (await self._enriched_vocabulary(museum_id)).get("enr_materiais") or []
+                    values = enriched_fields.values_in(material, vocabulary)
+                    ids: set[str] = set()
+                    if values:
+                        ids.update(await self.opensearch_gateway.enriched_artifact_ids(
+                            museum_id=museum_id, clauses=[{"enr_materiais": values}]
+                        ))
+                    for text in values or [material]:
+                        ids.update(await with_text(text, ["search_text"]))
+                    if ids:
+                        scope["ids"] = ids
+                        read_as["material"] = {"said": material, "values": values, "pieces": len(ids)}
+                await author(str(args.get("author") or "").strip(), said_by_model=True)
+            elif call.name == function_calls.ARTWORK:
+                number = str(args.get("inventory_number") or "").strip()
+                title = str(args.get("title") or "").strip()
+                if number:
+                    scope["inventory_number"] = number
+                elif title:
+                    titled = await with_text(title, ["title"])
+                    if titled:
+                        scope["ids"] = set(titled)
+                        read_as["title"] = {"said": title, "pieces": len(titled)}
+            elif call.name == function_calls.EXPLAIN:
+                term = str(args.get("term") or "").strip()
+                # «estilo manuelino», «arte namban»: as fichas dizem «manuelino» e «namban», sem a palavra da classe
+                bare = " ".join(word for word in term.split() if fold_request(word) not in self._TERM_CLASS_WORDS) or term
+                # «Quem foi Gregório Lopes?»: o termo é um autor do museu
+                speaking = [] if await author(term, said_by_model=False) else (await with_text(bare, ["search_text"]) if term else [])
+                if speaking:
+                    scope["ids"], scope["term"] = set(speaking), term
+                    read_as["term"] = {"said": term, "pieces": len(speaking)}
+        except Exception as exc:  # noqa: BLE001
+            log_event(logger, logging.WARNING, "chat.function_scope.error", function=call.name, error=exc)
+            return self._no_function_scope()
+        return scope
+
+    @staticmethod
+    def _within_ids(filters: dict[str, Any], only_ids: set[str] | None) -> dict[str, Any]:
+        """Os filtros com a pesquisa restrita a estas peças. Junta-se ao que já as restringe (Tesouros
+        Nacionais, o filtro dos campos enriquecidos): ficam as que estão nos dois; sem nenhuma em comum, a
+        pesquisa não encontra nada (e quem a chamou procura outra vez sem os campos da função)."""
+        if only_ids is None:
+            return filters
+        current = filters.get("artifact_id")
+        within = [value for value in current if value in only_ids] if isinstance(current, list) else sorted(only_ids)
+        return {**filters, "artifact_id": within or ["(nenhuma)"]}
+
+    # o índice e, com um autor, uma ou duas perguntas ao modelo
+    _FUNCTION_SCOPE_TIMEOUT_SECONDS = 8.0
+    _TERM_CLASS_WORDS = frozenset({"estilo", "arte", "tecnica", "epoca", "periodo", "movimento", "style", "art", "technique", "period"})
+
+    @staticmethod
+    def _no_function_scope() -> dict[str, Any]:
+        return {"ids": None, "author": None, "author_only": False, "inventory_number": None, "term": None, "read_as": {}}
+
     async def _choose_function(
         self, *, message: str, museum_name: str | None, museum_slug: str, museum_id: str | None
     ) -> FunctionCall | None:
-        """O modelo de pré-processamento escolhe uma das sete funções para a mensagem (app/services/function_calls.py)
+        """O modelo de pré-processamento escolhe uma das oito funções para a mensagem (app/services/function_calls.py)
         e preenche os campos; a chamada volta já conferida. Um pedido só, no formato de funções do modelo.
         Falha, demora, resposta em texto ou chamada que não se aproveita: None, e a mensagem segue como uma pesquisa."""
         cleaned = (message or "").strip()
@@ -9922,8 +10177,16 @@ class ChatService:
         museum_slug: str,
         museum_id: str | None,
         raw_query: str,
+        inventory_number: str | None = None,
     ) -> tuple[str, int, list[dict[str, object]], dict[str, Any]] | None:
+        """`inventory_number`: o número que a função leu na mensagem («1086 Pint»). Vale quando as regras não
+        leem nenhum, e só com a ficha que tem exatamente esse número."""
         inventory_candidates = self._extract_inventory_candidates(raw_query)
+        from_function = False
+        if (inventory_number or "").strip():
+            said = re.sub(r"[^a-z0-9]+", "", self._fold_query_text(str(inventory_number)))
+            if said not in {re.sub(r"[^a-z0-9]+", "", self._fold_query_text(c)) for c in inventory_candidates}:
+                inventory_candidates, from_function = [str(inventory_number).strip()], True
         if not inventory_candidates:
             return None
 
@@ -9961,6 +10224,9 @@ class ChatService:
         ]
         if exact:
             docs = exact
+        elif from_function:
+            # o número da função só serve com a ficha exata: «parecidos» seriam outra peça
+            return await self._retrieve_inventory_context(museum_slug=museum_slug, museum_id=museum_id, raw_query=raw_query)
 
         docs_for_context = docs[:top_k]
         context = self._format_docs_for_prompt(docs=docs_for_context, top_k=top_k)
@@ -9989,7 +10255,11 @@ class ChatService:
         result_window_size: int | None = None,
         tour_scope_expression: str | None = None,
         inventory_query: str | None = None,
+        only_ids: set[str] | None = None,
+        inventory_number: str | None = None,
     ) -> tuple[str, int, list[dict[str, object]], dict[str, Any]]:
+        """`only_ids`: as peças a que os campos da função restringem a pesquisa (_function_scope).
+        `inventory_number`: o número de inventário que a função leu na mensagem."""
         raw_query = (query or "").strip()
         overview_result = self._retrieve_museum_overview_context(
             museum_slug=museum_slug,
@@ -10009,6 +10279,7 @@ class ChatService:
             museum_slug=museum_slug,
             museum_id=museum_id,
             raw_query=inventory_source,
+            inventory_number=inventory_number,
         )
         if inventory_result is not None:
             return inventory_result
@@ -10051,6 +10322,7 @@ class ChatService:
             enriched_search = await self._enriched_search_filter(search_query, museum_id=museum_id)
         if enriched_search is not None:
             retrieval_filters = {**retrieval_filters, "artifact_id": enriched_search["ids"]}
+        retrieval_filters = self._within_ids(retrieval_filters, only_ids)
         if not search_query:
             search_query = "objetos"
         original_search_query = search_query

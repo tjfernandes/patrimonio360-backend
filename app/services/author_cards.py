@@ -129,6 +129,22 @@ def is_unknown_author(name: str) -> bool:
     return any(word in folded for word in UNKNOWN_AUTHOR_WORDS)
 
 
+def author_named(name: str, directory: AuthorDirectory) -> AuthorGroup | None:
+    """O autor do museu que este nome diz («Bosch», «Gregório Lopes»), ou None.
+
+    É para um nome que já vem isolado (o campo `author` da função que o modelo escolheu), não para uma
+    mensagem: todas as palavras do nome (três letras ou mais) têm de estar no nome do autor. Se vários
+    autores as têm todas, fica o que os outros só acrescentam («Rembrandt van Rijn», com «Rembrandt van
+    Rijn, atribuído a» e «Oficina de…» ao lado); sem esse («Cranach»: o Velho e o Jovem), o nome não diz
+    qual é e não há autor."""
+    words = {token for token in fold(name).split() if len(token) >= 3 and not token.isdigit()}
+    if not words:
+        return None
+    having = [group for group in directory.groups if words <= group.tokens and not is_unknown_author(group.name)]
+    plain = [group for group in having if all(group.tokens <= other.tokens for other in having)]
+    return plain[0] if len(plain) == 1 else None
+
+
 def other_author_words(message: str, directory: AuthorDirectory, *, except_name: str = "") -> list[str]:
     """As palavras da mensagem (quatro letras ou mais) que estão no nome de algum
     autor do museu, tirando o autor `except_name` e as entradas que não são
