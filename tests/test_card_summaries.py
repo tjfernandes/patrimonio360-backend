@@ -53,7 +53,8 @@ class TestDraftWithSummaries(_Base):
         for prompt in per_piece:
             self.assertEqual(prompt.count("Título: "), 1)
             self.assertIn("no máximo 25 palavras ao todo", prompt)
-            self.assertTrue(prompt.user.startswith("PEDIDO DO VISITANTE: «esculturas de barro»\n\nFICHA:\n"))
+            self.assertTrue(prompt.user.startswith("O que o visitante procurava: «esculturas de barro»\n"))
+            self.assertTrue(prompt.user.endswith("Escreve o texto do cartão desta peça, só com o que esta ficha diz."))
             self.assertNotIn("esculturas de barro", prompt.system)   # as regras são fixas; o pedido vai com a ficha
             self.assertNotIn("Na visita virtual", prompt)
         opening = [prompt for prompt in thinker.prompts if "FICHAS:\n" in prompt]
@@ -74,7 +75,7 @@ class TestDraftWithSummaries(_Base):
         class _Copies(_Thinker):
             async def generate(self, *, message, **kwargs):
                 response = await super().generate(message=message, **kwargs)
-                if "FICHA:\n" in message and "PEDIDO DO VISITANTE" in message and "Título: Fé " in message:
+                if "FICHA:\n" in message and "O que o visitante procurava" in message and "Título: Fé " in message:
                     response.parsed_json["frase"] = "Escultura de barro que representa a Fé."
                 return response
 
@@ -83,7 +84,7 @@ class TestDraftWithSummaries(_Base):
         draft = asyncio.run(service._draft_answer(user_message="esculturas de barro", cards=CARDS, language="pt"))
         self.assertEqual(draft.summaries[0], "frase da peça Fé.")
         about_faith = [prompt for prompt in thinker.prompts if "FICHA:\n" in prompt and "Título: Fé " in prompt]
-        self.assertEqual(["PEDIDO DO VISITANTE" in prompt for prompt in about_faith], [True, False])
+        self.assertEqual(["O que o visitante procurava" in prompt for prompt in about_faith], [True, False])
         self.assertEqual(sum("FICHA:\n" in prompt for prompt in thinker.prompts), 4)   # as outras duas ficam como vieram
         words = service._asked_words_without_record
         record = "Título: Retrato de senhora | Categoria: Pintura\nAspeto na fotografia: motivos: vestido branco, jóia, fieira de pérolas"
@@ -152,10 +153,12 @@ class TestDraftWithSummaries(_Base):
         self.assertIn("não fales da visita virtual", sentence)
         self.assertTrue(sentence.system.startswith("És a Amália, a guia virtual de um museu."))
         self.assertTrue(sentence.system.endswith('Responde só com JSON: {"frase": "..."}'))
-        self.assertEqual(sentence.user, "PEDIDO DO VISITANTE: «pinturas com barcos»\n\nFICHA:\nFICHA-DE-TESTE")
+        self.assertEqual(sentence.user, "O que o visitante procurava: «pinturas com barcos»\n"
+                                        "Esta é uma das peças que lhe vão ser mostradas.\n\nFICHA:\nFICHA-DE-TESTE\n\n"
+                                        "Escreve o texto do cartão desta peça, só com o que esta ficha diz.")
         # sem o pedido (a frase que se pede outra vez): não vai, nem a instrução que fala dele
         visual = build_draft_sentence_prompt(user_message=None, card="x")
-        self.assertNotIn("PEDIDO DO VISITANTE", visual)
+        self.assertNotIn("O que o visitante procurava", visual)
         self.assertNotIn("o pedido", visual)
         self.assertEqual(visual.user, "FICHA:\nx")
         self.assertIn("diz brevemente o que a peça é, em uma ou duas frases curtas", visual)
@@ -307,7 +310,7 @@ class TestSplitPrompts(_Base):
             self.assertIsInstance(prompt, SplitPrompt)
             # as regras, fixas, na mensagem de sistema; a ficha e o pedido do visitante na do utilizador
             self.assertIn(data, prompt.user)
-            self.assertIn(f"PEDIDO DO VISITANTE: «{asked}»", prompt.user)
+            self.assertIn(f"«{asked}»", prompt.user)
             self.assertNotIn(asked, prompt.system)
             self.assertTrue(prompt.system.startswith("És a Amália, a guia virtual de um museu."))
             # como texto é a instrução seguida dos dados: é o que os registos e os modelos falsos dos testes leem
