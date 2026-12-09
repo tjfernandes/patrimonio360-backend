@@ -671,6 +671,16 @@ _VISUAL_ANSWER_RULE_PT = (
     "o cartão dela mostra: o que é, de que é feita, as cores e o que nela se vê. Cada peça tem o seu cartão: o "
     "material, a cor ou o motivo de um cartão não valem para as outras peças."
 )
+_VISUAL_ONE_CARD_PT = (
+    "PERGUNTA: o visitante descreveu o aspeto das peças que procura, e a pesquisa escolheu a peça do cartão abaixo. "
+    "Não vês o que ele escreveu. Diz que encontraste esta peça, pelo título, e o que o cartão dela mostra: o que é, de "
+    "que é feita, as cores e o que nela se vê."
+)
+_VISUAL_ONE_CARD_EN = (
+    "QUESTION: the visitor described the look of the objects they are searching for, and the search chose the object "
+    "on the card below. You do not see what they wrote. Say that you found this object, by its title, and what its card "
+    "shows: what it is, what it is made of, its colours and what can be seen on it."
+)
 _VISUAL_ANSWER_RULE_EN = (
     "QUESTION: the visitor described how the objects they are looking for look, and the search chose the objects in "
     "the cards below. You cannot see what they wrote. Say you found these objects and highlight up to three by title; "
@@ -1003,7 +1013,7 @@ def build_final_answer_prompt_v2(
     instructions = template.format(museum_name=name)
     lists_every_card = False
     one_card = (
-        kind == ("search" if en else "pesquisa") and modality == "text" and not select_cards and not visual_answer_rule
+        kind == ("search" if en else "pesquisa") and modality == "text" and not select_cards
         and len(_CARD_LABEL.findall(context)) == 1
     )
     if one_card:
@@ -1049,7 +1059,11 @@ def build_final_answer_prompt_v2(
     if visual_answer_rule:
         # o pedido não vai no prompt: com ele à vista, a AMÁLIA dizia de cada peça o que o visitante pediu
         rule = _VISUAL_ANSWER_RULE_EN if en else _VISUAL_ANSWER_RULE_PT
-        if all_cards:
+        if one_card:
+            # uma só peça pelo aspeto: sem «destaca até três», que com a forma do guia saía em lista e com negrito
+            # («pratas barrocas nesta visita»: «Encontrámos 1 peça… - **Bacia de barba**», 2026-12-09)
+            rule = _VISUAL_ONE_CARD_EN if en else _VISUAL_ONE_CARD_PT
+        elif all_cards:
             old, new = (_VISUAL_UP_TO_THREE_EN, _VISUAL_ALL_CARDS_EN) if en else (_VISUAL_UP_TO_THREE_PT, _VISUAL_ALL_CARDS_PT)
             lists_every_card = lists_every_card or old in rule
             rule = rule.replace(old, new)

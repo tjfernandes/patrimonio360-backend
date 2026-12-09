@@ -63,3 +63,14 @@ do século anterior: em «cerâmica do século XVII», 5 dos 8 cartões eram do 
 em `century_of`. A contagem («quantos vestidos do século XVIII…») diz agora «entre 1701 e 1800».
 
 Os percursos (`route_planning`) usam os séculos do índice das paragens e não foram mexidos.
+
+## Uma só peça encontrada pelo aspeto (2026-12-09)
+
+A regra de uma só peça não valia quando a pesquisa era pelo aspeto (`visual_answer_rule`): aí o prompt mandava
+«destaca até três pelo título» ou «uma linha por peça», e a resposta saía na forma do guia, com lista e negrito
+(«pratas barrocas nesta visita»: «Encontrámos 1 peça… - **Bacia de barba**»). Agora, com um só cartão, a regra
+de uma só peça vale também aí, e a regra do aspeto fica numa versão para uma peça («Diz que encontraste esta
+peça, pelo título, e o que o cartão dela mostra…»). Continua sem o texto do pedido.
+
+Medido com o modelo real nos dois casos reais do registo (o Prato 7581 Cer e a Bacia de barba 1798 Our), 5
+respostas cada, temperatura 0,4: com lista ou negrito 9 de 10 → 0 de 10.
