@@ -31,7 +31,7 @@ from app.services.national_treasures import (
     strip_treasure_words,
     subject_matches,
 )
-from app.services import enriched_fields
+from app.services import enriched_fields, request_logic
 from app.services.catalogue_analytics import fold as fold_request
 from app.services.catalogue_analytics import (
     CENTURIES,
@@ -5664,7 +5664,10 @@ class ChatService:
                 context_policy, reading_request = self._apply_request_reading(
                     reading=reading, context_policy=context_policy, message=payload.message, state=state
                 )
-                if reading["language"] in {"pt", "en"} and reading["language"] != language:
+                if (
+                    reading["language"] in {"pt", "en"} and reading["language"] != language
+                    and not self._written_in(payload.message, language, rather_than=reading["language"])
+                ):
                     # só esta resposta: a língua da interface fica como estava
                     language = reading["language"]
                 log_event(
@@ -6153,6 +6156,7 @@ class ChatService:
                 function_scope = await asyncio.wait_for(
                     self._function_scope(
                         function_call, message=function_message, museum_slug=search_museum_slug, museum_id=search_museum_id,
+                        said=payload.message,
                     ),
                     timeout=self._FUNCTION_SCOPE_TIMEOUT_SECONDS,
                 )
@@ -6162,6 +6166,13 @@ class ChatService:
             # o autor filtra só quando o visitante quer só as obras dele
             function_author = function_scope["author"] if function_scope["author_only"] else None
             function_ids = function_scope["ids"]
+            if function_scope.get("drop_category"):
+                # as ligações do pedido já dizem os tipos («pinturas ou esculturas»): a categoria da função não filtra
+                function_category = ""
+                effective_filters = {key: value for key, value in effective_filters.items() if key != "category"}
+            if function_scope.get("dates_in_ids"):
+                # e as datas («do século XVI ou XVII», «que não sejam do século XVIII»)
+                request_period = None
 
             async def retrieve_text(filters: dict[str, Any], *, scoped: bool = True):
                 return await self._retrieve_context(
@@ -6175,6 +6186,7 @@ class ChatService:
                     only_ids=function_ids if scoped else None,
                     inventory_number=function_scope["inventory_number"],
                     period=request_period,
+                    dates_in_ids=bool(function_scope.get("dates_in_ids")) and scoped,
                     sort=effective_sort,
                     result_window_size=text_results_window_size,
                     # Lido na mensagem do utilizador, nao na rewritten do router
@@ -6186,7 +6198,9 @@ class ChatService:
                 )
 
             retrieval_context, retrieved_docs_count, retrieved_docs, retrieval_request = await retrieve_text(effective_filters)
-            if not retrieved_docs_count and (function_category or function_author is not None or function_ids is not None):
+            if not retrieved_docs_count and not function_scope.get("only") and (
+                function_category or function_author is not None or function_ids is not None
+            ):
                 # nada com os campos da função: procura-se outra vez sem eles
                 log_event(
                     logger, logging.INFO, "chat.function_filters.dropped", conversation_id=conversation_id, query_id=query_id,
@@ -6265,7 +6279,8 @@ class ChatService:
                         if (not function_category or fold_request(str(doc.get("category") or "")) == function_category)
                         and (function_ids is None or str(doc.get("artifact_id") or "") in function_ids)
                     ]
-                    retrieved_docs = fitting or retrieved_docs
+                    # com «só», as que não cabem não enchem os cartões
+                    retrieved_docs = fitting if fitting or function_scope.get("only") else retrieved_docs
                 retrieved_docs_count = len(retrieved_docs)
                 context_top_k = max(self.settings.CHAT_RETRIEVAL_TOP_K, 1)
                 retrieval_context = self._format_docs_for_prompt(
@@ -8347,7 +8362,7 @@ class ChatService:
         return cache[cache_key]
 
     async def _function_scope(
-        self, call: FunctionCall | None, *, message: str, museum_slug: str, museum_id: str | None
+        self, call: FunctionCall | None, *, message: str, museum_slug: str, museum_id: str | None, said: str | None = None,
     ) -> dict[str, Any]:
         """O que os campos da função dizem à pesquisa, depois de conferidos com os dados do museu.
 
@@ -8364,14 +8379,25 @@ class ChatService:
         Devolve {"ids": as peças a que a pesquisa fica restrita, ou None; "author": AuthorGroup ou None;
         "author_only": se a pesquisa filtra por ele; "inventory_number"; "term": o termo, quando há fichas
         que falam dele; "read_as": o que ficou, para o registo}. Um campo que os dados não confirmam não
-        filtra: a pesquisa corre como sem ele. Uma falha é «sem filtros»."""
+        filtra: a pesquisa corre como sem ele. Uma falha é «sem filtros». `said`: a mensagem do visitante, quando
+        `message` é o pedido completado de um seguimento (as ligações dela valem por cima, _logic_scope)."""
         scope: dict[str, Any] = self._no_function_scope()
-        if call is None or not museum_id:
+        if not museum_id:
             return scope
-        args, read_as = call.args, scope["read_as"]
 
         async def with_text(text: str, fields: list[str]) -> list[str]:
             return await self.opensearch_gateway.artifact_ids_with_text(museum_id=museum_id, text=text, fields=fields)
+
+        if call is None:
+            # Sem função, um «sem» ou um «só» ainda é um filtro: «Há esculturas que não sejam portuguesas?» saiu como
+            # `list_values · field=origins`, que não existe, e a pesquisa trazia esculturas portuguesas.
+            try:
+                await self._logic_scope(scope, args={}, message=message, said=said, museum_slug=museum_slug,
+                                        museum_id=museum_id, with_text=with_text, restrictive_only=True)
+            except Exception as exc:  # noqa: BLE001
+                log_event(logger, logging.WARNING, "chat.logic_scope.error", error=exc)
+            return scope
+        args, read_as = call.args, scope["read_as"]
 
         async def author(name: str, *, said_by_model: bool) -> bool:
             """Regista o autor do museu que o nome diz e se a pesquisa filtra por ele; False sem autor.
@@ -8407,6 +8433,12 @@ class ChatService:
                         scope["ids"] = ids
                         read_as["material"] = {"said": material, "values": values, "pieces": len(ids)}
                 await author(str(args.get("author") or "").strip(), said_by_model=True)
+                try:
+                    await self._logic_scope(
+                        scope, args=args, message=message, said=said, museum_slug=museum_slug, museum_id=museum_id, with_text=with_text)
+                except Exception as exc:  # noqa: BLE001
+                    # as ligações só mudam o scope no fim: uma falha deixa os outros campos como estavam
+                    log_event(logger, logging.WARNING, "chat.logic_scope.error", error=exc)
             elif call.name == function_calls.ARTWORK:
                 number = str(args.get("inventory_number") or "").strip()
                 title = str(args.get("title") or "").strip()
@@ -8431,6 +8463,267 @@ class ChatService:
             return self._no_function_scope()
         return scope
 
+    _MATERIAL_FIELDS = ["support_or_material.text", "technique.text"]
+
+    async def _logic_scope(
+        self, scope: dict[str, Any], *, args: dict[str, Any], message: str, museum_slug: str, museum_id: str, with_text,
+        said: str | None = None, restrictive_only: bool = False,
+    ) -> None:
+        """As ligações do pedido («e», «ou», «só/apenas», «sem/exceto/que não sejam») em todos os campos que se
+        conferem com o índice: o tipo, o material, a técnica, a origem, o autor e a época (app/services/
+        request_logic.py, docs/e-ou-so-sem.md). Cada valor passa a ser as peças que o têm; os valores ligados
+        juntam-se («ou»: umas ou outras; «e» no material e na técnica: as que têm os dois, se houver), «sem» tira
+        e «só» fica com as que têm esse valor e nenhum outro do mesmo campo. Os campos diferentes cruzam-se.
+
+        Sem ligações no pedido não muda nada. Com elas, as peças que ficam são o filtro (scope["ids"]) e a
+        pesquisa não volta a correr sem ele nem enche os cartões com peças parecidas (scope["only"]): sem peças, a
+        resposta diz que não há. Os campos da função que as ligações cobrem deixam de filtrar por si (o tipo do
+        catálogo, o autor, os anos que a pesquisa leria no pedido: «que não sejam do século XVIII» não pode
+        filtrar pelo século XVIII)."""
+        text = request_logic.fold(message)
+        if not text:
+            return
+        vocabulary = await self._enriched_vocabulary(museum_id)
+        categories = [label for label, _count in await self._museum_categories(museum_slug=museum_slug, museum_id=museum_id)]
+        authors = await self._logic_authors(text, args=args, museum_slug=museum_slug, museum_id=museum_id)
+        patterns = request_logic.vocabulary_patterns(vocabulary, categories)
+        logic = request_logic.parse(text, patterns, [m for m, _g in authors])
+        if said and request_logic.fold(said) != text:
+            # Num seguimento, o modelo completa o pedido e às vezes deixa cair a ligação: «e apenas de prata» depois
+            # de «Encontra cruzes de prata» deu outra vez «Encontra cruzes de prata». O que a mensagem do visitante
+            # liga vale por cima (request_logic.overlay).
+            logic = request_logic.overlay(logic, request_logic.parse(request_logic.fold(said), patterns))
+        # um autor sozinho («só as obras de Zurbarán», «pinturas de Bosch do século XVI ou XVII») fica com o passo do
+        # autor (a ficha dele e «só as obras dele?»); as ligações tratam os autores ligados e os que ficam de fora
+        logic.groups = [g for g in logic.groups if not (g.field == "autor" and len(g.values) == 1 and not g.negated)]
+        if not logic.active or restrictive_only and not any(g.negated or g.only for g in logic.groups):
+            # sem função só contam «sem» e «só»: «a diferença entre óleo e têmpera» não é um filtro
+            return
+        groups_by_key = {mention.value: group for mention, group in authors}
+        originals = {
+            field: {request_logic.fold(value): value for value in vocabulary.get(enriched) or []}
+            for field, enriched in (("tipo", "enr_tipo"), ("material", "enr_materiais"), ("tecnica", "enr_tecnicas"))
+        }
+        category_labels = {request_logic.fold(label): label for label in categories}
+        gateway = self.opensearch_gateway
+
+        async def where(clause: dict[str, Any] | None) -> set[str]:
+            return set(await gateway.artifact_ids_where(museum_id=museum_id, clause=clause))
+
+        async def any_text(words: list[str], fields: list[str]) -> set[str]:
+            if not words:
+                return set()
+            return await where({"bool": {"should": [
+                {"multi_match": {"query": word, "fields": fields, "type": "phrase"}} for word in words
+            ], "minimum_should_match": 1}})
+
+        async def enriched(field: str, values: list[str]) -> set[str]:
+            values = [value for value in values if value]
+            if not values:
+                return set()
+            return set(await gateway.enriched_artifact_ids(museum_id=museum_id, clauses=[{field: values}]))
+
+        def years(value: str) -> tuple[int, int]:
+            start, end = value.split(":")
+            return int(start), int(end)
+
+        async def pieces(field: str, value: str, *, only: bool) -> set[str]:
+            """As peças com este valor; com `only`, as que não têm outro do mesmo campo."""
+            if field == "tipo":
+                found = await enriched("enr_tipo", [originals["tipo"].get(value, "")])
+                starts = [f"{lead}{form}" for form in request_logic.forms(value)
+                          for lead in ("", "par de ", "conjunto de ", "pequeno ", "pequena ")]
+                found |= set(await gateway.artifact_ids_with_title_start(museum_id=museum_id, starts=starts))
+                if value in category_labels:
+                    found |= await where({"term": {"category": category_labels[value]}})
+                return found
+            if field == "material":
+                original = originals["material"].get(value, value)
+                # como o `material` da função: o campo enriquecido e as fichas que o escrevem
+                found = await enriched("enr_materiais", [original]) | set(await with_text(original, self._MATERIAL_FIELDS)) | set(
+                    await with_text(original, ["search_text"]))
+                if only:
+                    group = next((g for g in request_logic.MATERIAL_GROUPS if value in g), None)
+                    if group is not None:
+                        # os outros materiais do vocabulário do museu e os dos grupos, sem as decorações; as
+                        # palavras de duas letras («lã») apanhavam outras coisas nas fichas
+                        known = set(originals["material"]) | {v for g in request_logic.MATERIAL_GROUPS for v in g}
+                        others = sorted(v for v in known - group - request_logic.DECORATION if len(v) > 2)
+                        found -= await any_text([originals["material"].get(v, v) for v in others], self._MATERIAL_FIELDS)
+                return found
+            if field == "tecnica":
+                original = originals["tecnica"].get(value, value)
+                return await enriched("enr_tecnicas", [original]) | set(await with_text(original, ["technique.text"]))
+            if field == "origem":
+                found = await origin_pieces([value])
+                if only:
+                    found -= await origin_pieces([c for c in request_logic.ORIGINS if c != value])
+                return found
+            if field == "autor":
+                group = groups_by_key.get(value)
+                if group is None:
+                    return set()
+                found = await where({"terms": {"creator_ids": list(group.ids)}})
+                if only and found:
+                    docs = await gateway.fetch_artifacts_by_ids(
+                        museum_slug=museum_slug, museum_id=museum_id, artifact_ids=sorted(found), top_k=len(found))
+                    mine = set(group.ids)
+                    found = {str(doc.get("artifact_id")) for doc in docs if set(doc.get("creator_ids") or []) <= mine}
+                return found
+            if field == "epoca":
+                start, end = years(value)
+                if only:  # as datas cabem inteiras
+                    return await where({"bool": {"filter": [
+                        {"range": {"start_year": {"gte": start, "lte": end}}}, {"range": {"end_year": {"gte": start, "lte": end}}}]}})
+                return await where({"bool": {"filter": [
+                    {"range": {"start_year": {"lte": end}}}, {"range": {"end_year": {"gte": start}}}]}})
+            return set()
+
+        async def origin_pieces(countries: list[str]) -> set[str]:
+            """As peças destes países: o país enriquecido e o centro de fabrico (o país, as cidades, o adjetivo)."""
+            words = [word for country in countries
+                     for word in request_logic.ORIGIN_PLACES.get(country, ()) + request_logic.ORIGIN_WORDS.get(country, ())]
+            return await enriched("enr_origem_pais", countries) | await any_text(words, ["production_center.text"])
+
+        async def known(field: str) -> set[str] | None:
+            """As peças cujas fichas dizem este campo; None: todas. «Esculturas que não sejam de madeira» são as
+            que as fichas dizem de outro material: só 64 das 299 esculturas dizem o material, e as outras, muitas
+            de madeira, não podem passar por «não são de madeira». Um autor que não está na ficha não é o
+            que se tira; um tipo, todas as peças o têm."""
+            if field == "material":
+                words = {request_logic.fold(v) for v in originals["material"]} | {v for g in request_logic.MATERIAL_GROUPS for v in g}
+                return await enriched("enr_materiais", list(originals["material"].values())) | await any_text(
+                    sorted(w for w in words if len(w) > 2), self._MATERIAL_FIELDS)
+            if field == "origem":
+                return await origin_pieces(list(request_logic.ORIGINS))
+            if field == "epoca":
+                return await where({"exists": {"field": "start_year"}})
+            if field == "tecnica":
+                return await enriched("enr_tecnicas", list(originals["tecnica"].values())) | await where(
+                    {"bool": {"must": [{"exists": {"field": "technique"}}], "must_not": [{"term": {"technique": ""}}]}})
+            return None
+
+        async def group_pieces(group: request_logic.Group) -> set[str]:
+            sets = [await pieces(group.field, value, only=group.only and not group.negated) for value in group.values]
+            if group.op == "and" and len(sets) > 1:
+                both = set.intersection(*sets)
+                if both:
+                    return both
+            return set().union(*sets)
+
+        found_by_group = [(group, await group_pieces(group)) for group in logic.groups]
+
+        def combine(groups: list[tuple[request_logic.Group, set[str]]]) -> tuple[dict[str, set[str]], set[str]]:
+            included: dict[str, set[str]] = {}
+            excluded: set[str] = set()
+            for group, found in groups:
+                if group.negated:
+                    excluded |= found
+                else:
+                    # o mesmo campo em sítios diferentes («brincos de ouro e colares de prata»): uns ou outros
+                    included[group.field] = included.get(group.field, set()) | found
+            return included, excluded
+
+        # Uma origem pedida só filtra onde as fichas dizem a origem: das 1465 pinturas só 26 a dizem, e «pinturas
+        # portuguesas ou espanholas» ficava com 19 pinturas espanholas e catalãs. Se menos de metade das peças candidatas a diz, essa origem fica
+        # com a pesquisa por palavras, como antes. («Que não sejam portuguesas» fica: são as que as fichas dizem
+        # de outro sítio.)
+        if any(group.field == "origem" and not group.negated for group, _found in found_by_group):
+            others, _excluded = combine([(g, f) for g, f in found_by_group if g.field != "origem"])
+            candidates = set.intersection(*others.values()) if others else await where(None)
+            with_origin = await known("origem") or set()
+            if candidates and len(candidates & with_origin) < len(candidates) / 2:
+                found_by_group = [(g, f) for g, f in found_by_group if g.field != "origem" or g.negated]
+                logic.groups = [g for g in logic.groups if g.field != "origem" or g.negated]
+                scope["read_as"]["origin_unknown"] = {"pieces": len(candidates), "with_origin": len(candidates & with_origin)}
+                if not logic.active:
+                    return
+        included, excluded = combine(found_by_group)
+        if included:
+            ids = set.intersection(*included.values())
+        else:
+            ids = await where(None)
+        ids -= excluded
+        for field in sorted({group.field for group in logic.groups if group.negated}):
+            known_ids = await known(field)
+            if known_ids is not None:
+                ids &= known_ids
+        if "material" not in logic.fields() and scope["ids"] is not None:
+            ids &= scope["ids"]
+        scope["ids"], scope["only"] = ids, True
+        scope["drop_category"] = "tipo" in logic.fields()
+        scope["dates_in_ids"] = "epoca" in logic.fields()
+        if "autor" in logic.fields():
+            # os autores ligados («de Cranach e de Holbein», «que não sejam de Bosch») já estão nas peças
+            scope["author"], scope["author_only"] = None, False
+            scope["read_as"].pop("author", None)
+        if "material" in logic.fields():
+            scope["read_as"].pop("material", None)
+        scope["read_as"]["logic"] = {"said": logic.describe({key: g.name for key, g in groups_by_key.items()}), "pieces": len(ids)}
+
+    @staticmethod
+    def _authors_named_any(name: str, directory: AuthorDirectory) -> AuthorGroup | None:
+        """O autor que o nome diz (author_named) ou, quando o nome serve a vários («Cranach»: o Velho e o Jovem),
+        todos eles juntos, até quatro: numa ligação («obras de Cranach e de Holbein») ficam as obras de todos."""
+        group = author_named(name, directory)
+        if group is not None:
+            return group
+        words = {token for token in fold_request(name).split() if len(token) >= 3 and not token.isdigit()}
+        if not words or words <= {"de", "da", "do", "dos", "das"}:
+            return None
+        having = [g for g in directory.groups if words <= g.tokens and not is_unknown_author(g.name)]
+        if not 1 < len(having) <= 4:
+            return None
+        return AuthorGroup(
+            key="+".join(g.key for g in having), name=" / ".join(g.name for g in having),
+            ids=[i for g in having for i in g.ids], names=[n for g in having for n in g.names],
+            count=sum(g.count for g in having), tokens=frozenset().union(*(g.tokens for g in having)),
+        )
+
+    async def _logic_authors(
+        self, text: str, *, args: dict[str, Any], museum_slug: str, museum_id: str,
+    ) -> list[tuple[request_logic.Mention, AuthorGroup]]:
+        """Os autores do museu que o pedido (dobrado) nomeia: o do campo `author` da função (que pode trazer
+        vários, «Cranach e Holbein») e os que estão ligados a ele por «e», «ou», «nem» ou vírgulas («de Bosch ou
+        de Dürer»). Cada um com a posição no texto."""
+        said = str(args.get("author") or "").strip()
+        if not said:
+            return []
+        directory = await self._author_directory(museum_slug=museum_slug, museum_id=museum_id)
+        found: list[tuple[request_logic.Mention, AuthorGroup]] = []
+
+        def place(group: AuthorGroup, after: int = 0) -> request_logic.Mention | None:
+            words = [w for w in request_logic.fold(words_in_message(text, group)).split() if w != ","]
+            if not words:
+                return None
+            match = re.search(r"\b" + r"\s+(?:\w+\s+)?".join(map(re.escape, words)) + r"\b", text[after:])
+            if not match:
+                return None
+            return request_logic.Mention("autor", group.key, after + match.start(), after + match.end())
+
+        for part in re.split(r"\s*(?:,|\be\b|\bou\b|\bnem\b)\s*", said):
+            group = self._authors_named_any(part, directory) if part.strip() else None
+            mention = place(group) if group is not None else None
+            if mention is not None and all(mention.value != other.value for other, _g in found):
+                found.append((mention, group))
+        # os nomes ligados aos que se encontraram
+        queue = list(found)
+        while queue:
+            mention, _group = queue.pop(0)
+            more = re.match(r"\s*(?:,|e|ou|nem)\s+(?:(?:de|do|da|dos|das)\s+)?((?:\w+\s*){1,4})", text[mention.end:])
+            if not more:
+                continue
+            words = more.group(1).split()
+            for size in range(len(words), 0, -1):
+                group = self._authors_named_any(" ".join(words[:size]), directory)
+                if group is not None and all(group.key != other.value for other, _g in found):
+                    start = mention.end + more.start(1)
+                    new = request_logic.Mention("autor", group.key, start, start + len(" ".join(words[:size])))
+                    found.append((new, group))
+                    queue.append((new, group))
+                    break
+        return found
+
     @staticmethod
     def _function_filter_parts(type_label: str, read_as: dict[str, Any]) -> list[str]:
         """O que os campos da função filtraram, em frases curtas para o registo: «tipo Escultura», «material
@@ -8452,6 +8745,11 @@ class ChatService:
         for key, label in (("title", "título"), ("term", "termo")):
             if read_as.get(key):
                 parts.append(f"{label} «{read_as[key]['said']}»: {pieces(read_as[key]['pieces'])}")
+        if read_as.get("origin_unknown"):
+            unknown = read_as["origin_unknown"]
+            parts.append(f"origem: só {unknown['with_origin']} de {pieces(unknown['pieces'])} a dizem nas fichas, não filtra")
+        if read_as.get("logic"):
+            parts.append(f"ligações «{read_as['logic']['said']}»: {pieces(read_as['logic']['pieces'])}")
         return parts
 
     @staticmethod
@@ -8471,7 +8769,7 @@ class ChatService:
 
     @staticmethod
     def _no_function_scope() -> dict[str, Any]:
-        return {"ids": None, "author": None, "author_only": False, "inventory_number": None, "term": None, "read_as": {}}
+        return {"ids": None, "author": None, "author_only": False, "inventory_number": None, "term": None, "read_as": {}, "only": False}
 
     async def _choose_function(
         self, *, message: str, museum_name: str | None, museum_slug: str, museum_id: str | None,
@@ -10407,10 +10705,12 @@ class ChatService:
         only_ids: set[str] | None = None,
         inventory_number: str | None = None,
         period: Period | None = None,
+        dates_in_ids: bool = False,
     ) -> tuple[str, int, list[dict[str, object]], dict[str, Any]]:
         """`only_ids`: as peças a que os campos da função restringem a pesquisa (_function_scope).
         `inventory_number`: o número de inventário que a função leu na mensagem. `period`: a época ou o
-        estilo do pedido (_request_period)."""
+        estilo do pedido (_request_period). `dates_in_ids`: as datas do pedido já estão em `only_ids` (as
+        ligações do pedido, _logic_scope), e a pesquisa não as lê outra vez."""
         raw_query = (query or "").strip()
         overview_result = self._retrieve_museum_overview_context(
             museum_slug=museum_slug,
@@ -10435,7 +10735,10 @@ class ChatService:
         if inventory_result is not None:
             return inventory_result
 
-        temporal_query = await self._interpret_temporal_query(raw_query, period=period)
+        temporal_query = (
+            TemporalQuery(None, None, None, None) if dates_in_ids
+            else await self._interpret_temporal_query(raw_query, period=period)
+        )
         # O ambito da visita ("nesta visita", "no tour 360") tem de ser lido na
         # MENSAGEM ORIGINAL: a rewritten do router remove estas expressoes ao
         # extrair a expressao nominal pesquisavel, pelo que ler daqui perderia
@@ -11487,6 +11790,31 @@ class ChatService:
             "follow_up": follow_up,
             "request": request,
         }
+
+    # palavras que só uma das línguas usa (sem «a», «as», «do», «no», «me», que as duas têm)
+    _LANGUAGE_WORDS = {
+        "pt": frozenset((
+            "de da das dos em na nas nos num numa um uma uns umas que com para por pelo pela ao aos e o os ha sao foi tem "
+            "quem onde qual quais quando como porque mostra mostrame encontra encontrame procura procuro tens temos existe "
+            "existem sobre mais isto esta este estas estes essa esse peca pecas obra obras quero ver fala falame diz dizme "
+            "algum alguma alguns algumas apenas so tambem muito feito feita feitos feitas pintou fez"
+        ).split()),
+        "en": frozenset((
+            "the of and in on an with who what where which when how why show find is are was were any does did there this "
+            "these those about more made by from want see tell have has only please can you could would some painted"
+        ).split()),
+    }
+
+    @classmethod
+    def _written_in(cls, message: str, language: str | None, *, rather_than: str) -> bool:
+        """A mensagem tem palavras de `language` e nenhuma de `rather_than`: a leitura que diz outra língua enganou-se.
+        «Encontra cruzes de ouro» foi lido como inglês (2026-12-09) e a resposta saiu em inglês; uma mensagem sem
+        palavras de nenhuma das duas («Bosch», «Hello») fica com a língua da leitura."""
+        mine, theirs = cls._LANGUAGE_WORDS.get(str(language or "")), cls._LANGUAGE_WORDS.get(rather_than)
+        if not mine or not theirs:
+            return False
+        words = set(fold_request(message).replace("-", "").split()) | set(fold_request(message).split())
+        return bool(words & mine) and not words & theirs
 
     def _previous_request(self, state: ChatSessionState) -> str:
         """O último pedido completo do visitante: o guardado na sessão ou, sem ele, a última mensagem dele."""

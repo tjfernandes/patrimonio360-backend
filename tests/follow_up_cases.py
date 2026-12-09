@@ -87,6 +87,19 @@ CONTROLO = [
     ("h12", "material", [("Mostra-me jarros de prata", M("Jarro", "Jarro"))], "e os de estanho?", [r"jarro", r"estanho"], [r"prata"]),
     ("h13", "época", [("Mostra-me mobiliário português do século XVIII", M("Cómoda", "Contador"))], "e do anterior?", [r"mobili", r"portugues", r"\bxvii\b"], [r"\bxviii\b"]),
     ("h14", "juntar", [("Mostra-me peças da China", M("Prato", "Taça"))], "só porcelana", [r"china|chines", r"porcelana"], []),
+    # «só» e «apenas» ficam: com um metal, a pesquisa tira as peças que também são de outro (2026-12-09)
+    ("h15", "material só", [("Encontra cruzes de ouro", M("Cruz Processional", "Pendente")),
+                            (["e de prata?", "Encontra cruzes de prata"], M("Cruz processional", "Cruz-relicário"))],
+     "e apenas de prata", [r"cruz", r"prata", r"\b(so|apenas|somente)\b"], [r"ouro"]),
+    ("h16", "material só", [("Mostra-me brincos de prata", M("Brincos", "Par de brincos"))], "e em ouro, apenas",
+     [r"brinco", r"ouro", r"\b(so|apenas|somente)\b"], [r"prata"]),
+    # «ou», «também», «sem» ficam: são ligações entre valores (docs/e-ou-so-sem.md)
+    ("h17", "ligação", [("Mostra-me brincos de ouro", M("Brincos", "Par de brincos"))], "e também de prata?",
+     [r"brinco", r"ouro", r"prata"], []),
+    ("h18", "ligação", [("Mostra-me pinturas do século XVII", M("Adoração dos Pastores", "Natureza-morta"))], "mas sem as portuguesas",
+     [r"pintura", r"\bxvii\b", r"\b(sem|exceto|nao)\b", r"portugues"], []),
+    ("h19", "ligação", [("Mostra-me esculturas de madeira", M("São Miguel", "Santa Ana"))], "ou de pedra",
+     [r"escultura", r"madeira", r"pedra", r"\bou\b"], []),
 ]
 
 # não são seguimentos: a mensagem diz sozinha o que pede (o guia leu-a como seguimento por engano?)

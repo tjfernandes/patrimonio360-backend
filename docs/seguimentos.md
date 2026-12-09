@@ -24,7 +24,7 @@ pergunta estragou 1 («Mostra-me a Custódia de Belém» → «Quem fez a Custó
 2. **A segunda pergunta parte do último pedido completo**, guardado na sessão (`ChatSessionState.last_request`),
    e do que o guia mostrou a seguir. Não da conversa crua: num seguimento de um seguimento («brincos de prata» →
    «e em ouro, apenas» → «e do século XIX?»), o pedido anterior já é «Mostra-me brincos de ouro».
-3. **Regras na mensagem de sistema, exemplos como conversa anterior.** Onze pares (pedido anterior, o que o guia
+3. **Regras na mensagem de sistema, exemplos como conversa anterior.** Doze pares (pedido anterior, o que o guia
    mostrou, mensagem nova → pedido completo) vão como turnos utilizador → assistente antes da mensagem do
    visitante (`SplitPrompt.turns`, que o `LLMService` manda como mensagens). Dois dos exemplos são mensagens que se
    percebem sozinhas e voltam como vieram. Nenhum exemplo é uma das perguntas de medição.
@@ -55,6 +55,8 @@ modelo real, duas voltas. Casos em `tests/follow_up_cases.py` e os 16 seguimento
 |---|---|---|
 | Afinação (36 seguimentos: época, material, tipo, autor, condição, contagem, peça mostrada, conjunto, percurso, outra peça, encadeados) | 47/72 | 70/72 |
 | Controlo (14 seguimentos escritos de outra maneira) | 18/28 | 28/28 |
+
+(Depois de #116 o controlo tem 19 seguimentos, com dois de «só» e «apenas» e três de «ou», «também» e «sem»: 38/38.)
 | Os 16 seguimentos antigos | 20/32 | 26/32 |
 | Mensagens que se percebem sozinhas (14), têm de ficar como vêm | 25/28 | 28/28 |
 
@@ -70,3 +72,21 @@ O que fica mal:
 
 Uma chamada a mais em cada seguimento que antes não a tinha (a leitura já dava um pedido diferente da mensagem).
 Medido: mediana de 263 ms (de 190 a 470 ms), com os exemplos na cache do vLLM.
+
+## «só», «apenas», «ou», «sem» ficam no pedido (#116)
+
+«e apenas de prata» depois de «Encontra cruzes de prata» dava «Encontra-me cruzes de prata»: o «apenas»
+perdia-se, e com ele o pedido de só as peças de prata (docs/e-ou-so-sem.md). A regra 2 diz agora «As palavras
+«só», «apenas», «ou», «sem», «exceto» e «não» ficam no pedido.», e há um exemplo a mais: «Mostra-me pratos de estanho» → «e apenas de
+cobre?» → «Mostra-me pratos apenas de cobre». O exemplo dos tapetes («só os persas» → «Mostra-me tapetes
+persas») ficou como estava: escrito com «só», «e do Gregório Lopes?» perdia o tipo de peça em 5 de 60
+pedidos.
+
+Medido em 6 voltas nos 10 seguimentos afetados: sem a regra, 48/60 («e em ouro, apenas» → «Mostra-me brincos
+em ouro»); com a regra e o exemplo, 60/60. Nos casos todos, duas voltas: afinação 70/72, controlo 38/38 (com
+«e apenas de prata», «e em ouro, apenas», «e também de prata?», «mas sem as portuguesas» e «ou de pedra»),
+seguimentos antigos 26/32 (as mesmas 3 falhas que em produção), mensagens sozinhas 28/28, como antes.
+
+Mesmo assim, numa conversa real «e apenas de prata» depois de «e de prata?» voltou sem o «apenas». As
+ligações que a própria mensagem do visitante tem valem por cima do pedido completado (`request_logic.overlay`,
+docs/e-ou-so-sem.md).
