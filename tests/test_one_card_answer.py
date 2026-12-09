@@ -33,13 +33,23 @@ class TestOneCard(unittest.TestCase):
             ("peça selecionada", dict(intent="selected_artifact_question")),
             ("pesquisa por imagem", dict(input_modality="image", all_cards=False)),
             ("o modelo escolhe os cartões", dict(select_cards=True)),
-            ("pergunta pelo aspeto", dict(visual_answer_rule=True)),
         ):
             with self.subTest(name):
                 text = prompt(**kwargs)
                 self.assertNotIn("Há uma só peça", text)
                 self.assertIn("Numa pesquisa:", text)
                 self.assertIn("lista numerada", text)
+
+    def test_one_piece_found_by_its_look(self) -> None:
+        # «pratas barrocas nesta visita»: uma só peça escolhida pelo aspeto saía em lista e com negrito
+        text = prompt(visual_answer_rule=True)
+        self.assertIn("Há uma só peça", text)
+        self.assertNotIn("lista numerada", text)
+        self.assertIn("Diz que encontraste esta peça, pelo título", text)
+        self.assertNotIn("destaca até três", text)
+        several = prompt(visual_answer_rule=True, context=TWO)
+        self.assertNotIn("Há uma só peça", several)
+        self.assertIn("Diz que encontraste estas peças", several)
 
     def test_provenance_and_missing_data(self) -> None:
         for kwargs in (dict(), dict(context=TWO), dict(intent="selected_artifact_question")):
