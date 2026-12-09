@@ -2,7 +2,7 @@ import json
 import re
 from typing import Any
 
-from app.prompts.parts import SplitPrompt, split_at
+from app.prompts.parts import SplitPrompt
 
 
 ROUTER_SYSTEM_PROMPT_PT = (
@@ -356,9 +356,20 @@ def _card_summary_prompt(*, user_message: str | None, card: str, language: str |
     o modelo copiava-os. Medido a 2026-12-07 (scripts/medir_frases_dos_cartoes.py): a frase diz a coisa pedida
     em 72 de 74 peças cuja ficha a tem (38 com a redação anterior, que só dizia o que a peça é). Uma frase mais
     apertada («só dizes que a peça tem uma coisa pedida quando a ficha a nomeia») duplicou as invenções; quem
-    as trava é o serviço, que confere a frase com a ficha (`_asked_words_without_record`)."""
-    if _normalize_language(language) == "en":
-        asked = f"The visitor asked:\n«{user_message}»\n\n" if user_message else ""
+    as trava é o serviço, que confere a frase com a ficha (`_asked_words_without_record`).
+
+    Desde 2026-12-09 as regras, que são fixas, vão na mensagem de sistema, e o pedido do visitante e a ficha
+    na do utilizador (antes o pedido ia no meio das regras, na mensagem de sistema). Quem escreve é a Amália:
+    o texto vai tal e qual para o visitante. Medido em 244 cartões (docs/prompts-sistema-e-utilizador.md): a
+    frase diz a coisa pedida em 126 de 138 (antes 125), repete o título em 11 (antes 36) e o serviço manda
+    refazer 33 por dizerem o que a ficha não tem (antes 26). Com o pedido depois da ficha eram 54: o pedido
+    vai antes."""
+    en = _normalize_language(language) == "en"
+    if en:
+        receives = (
+            "You receive the record of one of the objects a visitor will be shown, and the request the visitor made. "
+            if user_message else "You receive the record of one of the objects a visitor will be shown. "
+        )
         what = (
             "answer the visitor's request as far as this object goes, saying what the record has about what was asked for, "
             if user_message else "say briefly what the object is, "
@@ -370,20 +381,22 @@ def _card_summary_prompt(*, user_message: str | None, card: str, language: str |
             "just say briefly what the object is. "
             if user_message else ""
         )
-        return split_at(
-            (
-                f"You are the pre-processor of a museum guide. {asked}"
-                "Below is the record of one of the objects the visitor will be shown. Write the text that goes on the card "
-                f"of that object: {what}in one or two short sentences, at most 25 words in all, in "
-                f"English, using only what is in the record. {about_request}"
-                "Do not repeat the title, do not give the inventory number and do not mention the virtual tour or rooms. "
-                "Plain text, no bold and no lists.\n"
-                'Answer with JSON only: {"frase": "..."}\n\n'
-                f"RECORD:\n{card}"
-            ),
-            "RECORD:\n",
+        system = (
+            f"{_AMALIA_EN} {receives}"
+            f"Write the text that goes on the card of that object: {what}in one or two short sentences, at most 25 words "
+            f"in all, in English, using only what is in the record. {about_request}"
+            "Do not repeat the title, do not give the inventory number and do not mention the virtual tour or rooms. "
+            "Plain text, no bold and no lists.\n"
+            'Answer with JSON only: {"frase": "..."}'
         )
-    asked = f"O visitante pediu:\n«{user_message}»\n\n" if user_message else ""
+        user = f"RECORD:\n{card}"
+        if user_message:
+            user = f"VISITOR'S REQUEST: «{user_message}»\n\n{user}"
+        return SplitPrompt(system=system, user=user)
+    receives = (
+        "Recebes a ficha de uma das peças que vão ser mostradas a um visitante e o pedido que ele fez. "
+        if user_message else "Recebes a ficha de uma das peças que vão ser mostradas a um visitante. "
+    )
     what = (
         "responde ao pedido do visitante quanto a esta peça, com o que a ficha tem sobre o que ele pediu, "
         if user_message else "diz brevemente o que a peça é, "
@@ -394,21 +407,37 @@ def _card_summary_prompt(*, user_message: str | None, card: str, language: str |
         "do que foi pedido, não digas que a peça o tem nem que não o tem: diz só, brevemente, o que a peça é. "
         if user_message else ""
     )
-    return split_at(
-        (
-            f"És o pré-processador de um guia de museu. {asked}"
-            "Abaixo está a ficha de uma das peças que lhe vão ser mostradas. Escreve o texto que vai no cartão dessa peça: "
-            f"{what}em uma ou duas frases curtas, com no máximo 25 palavras ao todo, em português "
-            f"de Portugal, só com o que está na ficha. {about_request}"
-            "Não repitas o título, não digas o número de inventário e não fales da visita virtual nem de salas. Escreve "
-            "como se escreve em Portugal, com o verbo conjugado («que representa», «que mostra») e nunca com o gerúndio "
-            "(formas acabadas em -ando, -endo, -indo, como «representando» ou «mostrando»). Não omitas os artigos. Texto "
-            "simples, sem negrito nem listas.\n"
-            'Responde só com JSON: {"frase": "..."}\n\n'
-            f"FICHA:\n{card}"
-        ),
-        "FICHA:\n",
+    system = (
+        f"{_AMALIA_PT} {receives}"
+        f"Escreve o texto que vai no cartão dessa peça: {what}em uma ou duas frases curtas, com no máximo 25 palavras "
+        f"ao todo, em português de Portugal, só com o que está na ficha. {about_request}"
+        "Não repitas o título, não digas o número de inventário e não fales da visita virtual nem de salas. Escreve "
+        "como se escreve em Portugal, com o verbo conjugado («que representa», «que mostra») e nunca com o gerúndio "
+        "(formas acabadas em -ando, -endo, -indo, como «representando» ou «mostrando»). Não omitas os artigos. Texto "
+        "simples, sem negrito nem listas.\n"
+        'Responde só com JSON: {"frase": "..."}'
     )
+    user = f"FICHA:\n{card}"
+    if user_message:
+        user = f"PEDIDO DO VISITANTE: «{user_message}»\n\n{user}"
+    return SplitPrompt(system=system, user=user)
+
+
+# Quem escreve a abertura e a frase de cada cartão: o texto vai tal e qual para o visitante.
+_AMALIA_PT = "És a Amália, a guia virtual de um museu."
+_AMALIA_EN = "You are Amália, the virtual guide of a museum."
+# O que não entra em nenhuma abertura.
+_OPENING_NEVER_PT = (
+    "Não escrevas títulos de peças nem números de inventário, não digas quantas são, não digas em que museu estão e "
+    "não fales da visita virtual. Escreve como se escreve em Portugal, com o verbo conjugado e nunca com o gerúndio "
+    "(formas acabadas em -ando, -endo, -indo). Texto simples, sem negrito nem listas.\n"
+    'Responde só com JSON: {"abertura": "..."}'
+)
+_OPENING_NEVER_EN = (
+    "Do not write titles of objects or inventory numbers, do not say how many there are, do not say which museum they "
+    "are in and do not mention the virtual tour. Plain text, no bold and no lists.\n"
+    'Answer with JSON only: {"abertura": "..."}'
+)
 
 
 def build_draft_sentence_prompt(*, user_message: str | None, card: str, language: str | None = None) -> str:
@@ -417,128 +446,112 @@ def build_draft_sentence_prompt(*, user_message: str | None, card: str, language
     return _card_summary_prompt(user_message=user_message, card=card, language=language)
 
 
-def _answer_opening_prompt(*, user_message: str, cards: str, language: str | None) -> str:
-    """O texto da resposta quando as peças se dizem nos cartões: responde ao que foi perguntado."""
+def build_draft_opening_prompt(*, user_message: str, cards: str, language: str | None = None) -> str:
+    """A abertura da resposta, com o pedido e os cartões que vão ser mostrados: é o texto todo, as peças
+    dizem-se nos cartões. As regras vão na mensagem de sistema; as fichas e, no fim, o pedido do visitante,
+    na do utilizador.
+
+    O modelo só vê estas fichas e não sabe o que o museu não tem. Dizer-lho pela negativa («nunca digas que
+    o museu não tem…») não mudou nada: 8 de 199 aberturas negavam, como antes (9). Pela positiva («foram
+    escolhidas para este pedido… diz sempre, pela positiva, o que elas são») negam 2, e «Tens biombos
+    japoneses?» passa a abrir com «Sim, temos vários biombos japoneses…». Medido a 2026-12-09 em 199 pedidos
+    reais (scripts/medir_abertura.py, docs/prompts-sistema-e-utilizador.md). As que ainda negam são
+    apanhadas pelo serviço (`_OPENING_DENIES`), que pede a de `build_plain_opening_prompt`."""
     if _normalize_language(language) == "en":
-        return split_at(
-            (
-                "You are the pre-processor of a museum guide. The visitor asked:\n"
-                f"«{user_message}»\n\n"
-                "Below are the records of the objects the visitor will be shown on cards, in the order they appear. Each "
-                "card already says what its object is. You write only the answer to the request: one short sentence, of at "
-                "most 25 words, in English, that holds for the objects as a whole and speaks of none in particular. What "
-                "answers the request is enough: do not add periods, styles, techniques or provenances that were not asked "
-                "for. Use only what is in the records. If the visitor asked who, when, where or whether there are any, the "
-                "sentence answers that; if the records give different answers (several makers, several dates), the sentence "
-                "says there are several, without picking one, and a date is given as it is in the records, without "
-                "rounding it. If the objects are not what was asked for, the sentence says what "
-                "they are. Do not write titles of objects or inventory numbers, do not say how many there are, do not say "
-                "which museum they are in and do not mention the virtual tour. Plain text, no bold and no lists.\n"
-                'Answer with JSON only: {"abertura": "..."}\n\n'
-                f"RECORDS:\n{cards}"
+        return SplitPrompt(
+            system=(
+                f"{_AMALIA_EN} You receive the records of the objects a visitor will be shown on cards, in the order "
+                "they appear, and the request the visitor made. Each card already says what its object is. You write "
+                "only the answer to the request: one short sentence, of at most 25 words, in English, that holds for the "
+                "objects as a whole and speaks of none in particular. What answers the request is enough: do not add "
+                "periods, styles, techniques or provenances that were not asked for. Use only what is in the records. If "
+                "the visitor asked who, when, where or whether there are any, the sentence answers that; if the records "
+                "give different answers (several makers, several dates), the sentence says there are several, without "
+                "picking one, and a date is given as it is in the records, without rounding it. These objects were "
+                "chosen for this request: they are the closest the museum has. The sentence always says, in the "
+                "affirmative, what they are or what they have to do with the request; what they lack is not said. "
+                f"{_OPENING_NEVER_EN}"
             ),
-            "RECORDS:\n",
+            user=f"RECORDS:\n{cards}\n\nVISITOR'S REQUEST: «{user_message}»\n\nReturn the JSON with the sentence that answers this request.",
         )
-    return split_at(
-        (
-            "És o pré-processador de um guia de museu. O visitante pediu:\n"
-            f"«{user_message}»\n\n"
-            "Abaixo estão as fichas das peças que lhe vão ser mostradas em cartões, pela ordem em que aparecem. Cada cartão "
-            "já diz o que a sua peça é. Tu escreves só a resposta ao pedido: uma frase curta, com 25 palavras no máximo, "
-            "em português de Portugal, que valha para o conjunto das peças e não fale de nenhuma em particular. Basta o "
-            "que responde ao pedido: não juntes épocas, estilos, técnicas ou proveniências que não foram pedidos. Usa só o "
-            "que está nas fichas. Se o visitante perguntou quem, quando, onde ou se há, a frase responde a isso; se as "
-            "fichas dão respostas diferentes (vários autores, várias datas), a frase diz que são várias, sem escolher uma, "
-            "e uma data diz-se como está nas fichas, sem a arredondar. Se as "
-            "peças não são o que foi pedido, a frase diz o que são. Não escrevas títulos de peças nem números de "
-            "inventário, não digas quantas são, não digas em que museu estão e não fales da visita virtual. Escreve como "
-            "se escreve em Portugal, com o verbo conjugado e nunca com o gerúndio (formas acabadas em -ando, -endo, "
-            "-indo). Texto simples, sem negrito nem listas.\n"
-            'Responde só com JSON: {"abertura": "..."}\n\n'
-            f"FICHAS:\n{cards}"
+    return SplitPrompt(
+        system=(
+            f"{_AMALIA_PT} Recebes as fichas das peças que vão ser mostradas a um visitante em cartões, pela ordem em que "
+            "aparecem, e o pedido que ele fez. Cada cartão já diz o que a sua peça é. Tu escreves só a resposta ao pedido: "
+            "uma frase curta, com 25 palavras no máximo, em português de Portugal, que valha para o conjunto das peças e "
+            "não fale de nenhuma em particular. Basta o que responde ao pedido: não juntes épocas, estilos, técnicas ou "
+            "proveniências que não foram pedidos. Usa só o que está nas fichas. Se o visitante perguntou quem, quando, "
+            "onde ou se há, a frase responde a isso; se as fichas dão respostas diferentes (vários autores, várias "
+            "datas), a frase diz que são várias, sem escolher uma, e uma data diz-se como está nas fichas, sem a "
+            "arredondar. Estas peças foram escolhidas para este pedido: são o que o museu tem de mais próximo. A frase "
+            "diz sempre, pela positiva, o que elas são ou o que têm a ver com o pedido; o que lhes falta não se diz. "
+            f"{_OPENING_NEVER_PT}"
         ),
-        "FICHAS:\n",
+        user=f"FICHAS:\n{cards}\n\nPEDIDO DO VISITANTE: «{user_message}»\n\nDevolve o JSON com a frase que responde a este pedido.",
     )
 
 
-def build_draft_opening_prompt(*, user_message: str, cards: str, language: str | None = None) -> str:
-    """A abertura da resposta, com o pedido e os cartões que vão ser mostrados: é o texto todo, as peças
-    dizem-se nos cartões."""
-    return _answer_opening_prompt(user_message=user_message, cards=cards, language=language)
-
-
 def build_plain_opening_prompt(*, cards: str, language: str | None = None) -> str:
-    """A abertura sem o pedido: diz só o que as peças dos cartões são, em conjunto. É a que se pede quando a
-    abertura com o pedido negou o que os cartões mostram («Não temos biombos japoneses», com biombos nos
-    cartões): o modelo só vê estas fichas e não sabe o que o museu não tem. Medido a 2026-12-07 em 199
-    pedidos reais (scripts/medir_abertura.py, docs/filtros-das-funcoes.md)."""
+    """A abertura sem o pedido: diz só o que as peças dos cartões são, em conjunto. É a rede da abertura com
+    o pedido: pede-se quando essa negou o que os cartões mostram («nenhuma delas apresenta colares de
+    pérolas», ao lado de retratos com colares): o modelo só vê estas fichas e não sabe o que o museu não tem.
+    A 2026-12-09 pede-se em 2 de 199 pedidos reais (antes 9; scripts/medir_abertura.py,
+    docs/prompts-sistema-e-utilizador.md)."""
     if _normalize_language(language) == "en":
-        return split_at(
-            (
-                "You are the pre-processor of a museum guide. Below are the records of the objects a visitor will be "
-                "shown on cards, in the order they appear. Each card already says what its object is. Write one short "
-                "sentence, of at most 25 words, in English, that says what these objects are, taken together, and speaks "
-                "of none in particular. Say only what they are: do not say what they are not or what is missing. Use only "
-                "what is in the records. Do not write titles of objects or inventory numbers, do not say how many there "
-                "are, do not say which museum they are in and do not mention the virtual tour. Plain text, no bold and no "
-                "lists.\n"
-                'Answer with JSON only: {"abertura": "..."}\n\n'
-                f"RECORDS:\n{cards}"
+        return SplitPrompt(
+            system=(
+                f"{_AMALIA_EN} You receive the records of the objects a visitor will be shown on cards, in the order "
+                "they appear. Each card already says what its object is. Write one short sentence, of at most 25 words, "
+                "in English, that says what these objects are, taken together, and speaks of none in particular. Say "
+                "only what they are: do not say what they are not or what is missing. Use only what is in the records. "
+                f"{_OPENING_NEVER_EN}"
             ),
-            "RECORDS:\n",
+            user=f"RECORDS:\n{cards}",
         )
-    return split_at(
-        (
-            "És o pré-processador de um guia de museu. Abaixo estão as fichas das peças que vão ser mostradas a um "
-            "visitante em cartões, pela ordem em que aparecem. Cada cartão já diz o que a sua peça é. Escreve uma frase "
-            "curta, com 25 palavras no máximo, em português de Portugal, que diga o que estas peças são, no seu conjunto, "
-            "e não fale de nenhuma em particular. Diz só o que são: não digas o que não são nem o que falta. Usa só o que "
-            "está nas fichas. Não escrevas títulos de peças nem números de inventário, não digas quantas são, não digas "
-            "em que museu estão e não fales da visita virtual. Escreve como se escreve em Portugal, com o verbo conjugado "
-            "e nunca com o gerúndio (formas acabadas em -ando, -endo, -indo). Texto simples, sem negrito nem listas.\n"
-            'Responde só com JSON: {"abertura": "..."}\n\n'
-            f"FICHAS:\n{cards}"
+    return SplitPrompt(
+        system=(
+            f"{_AMALIA_PT} Recebes as fichas das peças que vão ser mostradas a um visitante em cartões, pela ordem em que "
+            "aparecem. Cada cartão já diz o que a sua peça é. Escreve uma frase curta, com 25 palavras no máximo, em "
+            "português de Portugal, que diga o que estas peças são, no seu conjunto, e não fale de nenhuma em particular. "
+            f"Diz só o que são: não digas o que não são nem o que falta. Usa só o que está nas fichas. {_OPENING_NEVER_PT}"
         ),
-        "FICHAS:\n",
+        user=f"FICHAS:\n{cards}",
     )
 
 
 def build_term_opening_prompt(*, user_message: str, term: str, cards: str, language: str | None = None) -> str:
     """A abertura quando o visitante pergunta o que uma coisa é ou quem alguém foi (a função explain_term) e
-    os cartões são as peças cujas fichas falam disso: responde com o que essas fichas dizem, e só com isso."""
+    os cartões são as peças cujas fichas falam disso: responde com o que essas fichas dizem, e só com isso.
+    As regras vão na mensagem de sistema; as fichas, o termo e a pergunta do visitante, na do utilizador."""
     if _normalize_language(language) == "en":
-        return split_at(
-            (
-                "You are the pre-processor of a museum guide. The visitor asked:\n"
-                f"«{user_message}»\n\n"
-                f"Below are the records of the museum's objects that speak of «{term}», which the visitor will be shown on "
-                "cards. Each card already says what its object is. You write only the answer to the question: one or two "
-                f"short sentences, of at most 40 words in all, in English, with what these records say about «{term}». Use "
-                "only what is in the records: do not explain from what you know by heart. If the records are not enough to "
-                f"answer, say only that the museum has these objects connected with «{term}». Do not write titles of "
-                "objects or inventory numbers, do not say how many there are, do not say which museum they are in and do "
-                "not mention the virtual tour. Plain text, no bold and no lists.\n"
-                'Answer with JSON only: {"abertura": "..."}\n\n'
-                f"RECORDS:\n{cards}"
+        return SplitPrompt(
+            system=(
+                f"{_AMALIA_EN} A visitor asked what something is or who someone was. You receive the records of the "
+                "museum's objects that speak of it, which the visitor will be shown on cards, the term the visitor wants "
+                "to know about and the question asked. Each card already says what its object is. You write only the "
+                "answer to the question: one or two short sentences, of at most 40 words in all, in English, with what "
+                "these records say about the term. Use only what is in the records: do not explain from what you know "
+                "by heart. If the records are not enough to answer, say only that the museum has these objects "
+                f"connected with the term. {_OPENING_NEVER_EN}"
             ),
-            "RECORDS:\n",
+            user=(
+                f"RECORDS:\n{cards}\n\nTERM: «{term}»\nVISITOR'S QUESTION: «{user_message}»\n\n"
+                f"Return the JSON with the answer to this question, only with what the records say about «{term}»."
+            ),
         )
-    return split_at(
-        (
-            "És o pré-processador de um guia de museu. O visitante perguntou:\n"
-            f"«{user_message}»\n\n"
-            f"Abaixo estão as fichas das peças do museu que falam de «{term}» e que lhe vão ser mostradas em cartões. Cada "
-            "cartão já diz o que a sua peça é. Tu escreves só a resposta à pergunta: uma ou duas frases curtas, com 40 "
-            f"palavras no máximo ao todo, em português de Portugal, com o que estas fichas dizem sobre «{term}». Usa só o "
-            "que está nas fichas: não expliques com o que sabes de memória. Se as fichas não chegam para responder, diz "
-            f"só que o museu tem estas peças ligadas a «{term}». Não escrevas títulos de peças nem números de inventário, "
-            "não digas quantas são, não digas em que museu estão e não fales da visita virtual. Escreve como se escreve "
-            "em Portugal, com o verbo conjugado e nunca com o gerúndio (formas acabadas em -ando, -endo, -indo). Texto "
-            "simples, sem negrito nem listas.\n"
-            'Responde só com JSON: {"abertura": "..."}\n\n'
-            f"FICHAS:\n{cards}"
+    return SplitPrompt(
+        system=(
+            f"{_AMALIA_PT} Um visitante perguntou o que uma coisa é ou quem alguém foi. Recebes as fichas das peças do "
+            "museu que falam disso e que lhe vão ser mostradas em cartões, o termo de que ele quer saber e a pergunta que "
+            "fez. Cada cartão já diz o que a sua peça é. Tu escreves só a resposta à pergunta: uma ou duas frases curtas, "
+            "com 40 palavras no máximo ao todo, em português de Portugal, com o que estas fichas dizem sobre o termo. Usa "
+            "só o que está nas fichas: não expliques com o que sabes de memória. Se as fichas não chegam para responder, "
+            f"diz só que o museu tem estas peças ligadas ao termo. {_OPENING_NEVER_PT}"
         ),
-        "FICHAS:\n",
+        user=(
+            f"FICHAS:\n{cards}\n\nTERMO: «{term}»\nPERGUNTA DO VISITANTE: «{user_message}»\n\n"
+            f"Devolve o JSON com a resposta a esta pergunta, só com o que as fichas dizem sobre «{term}»."
+        ),
     )
 
 
@@ -974,6 +987,11 @@ def build_final_answer_prompt_v2(
     # resultados da pesquisa, e o pedido do visitante no fim, com a instrução de responder com base neles.
     # Tudo na mensagem do utilizador: com as regras na mensagem de sistema, 5 de 150 respostas não paravam
     # («A ficha não indica…» até ao limite de tokens). docs/resposta-final-na-forma-do-guia.md, 2026-12-06.
+    # Medido outra vez a 2026-12-09 com o AMALIA-S-9B-1226-DPO (scripts/medir_prompt_final.py x3): com as
+    # regras na mensagem de sistema já nenhuma resposta fica sem parar, mas a uma pergunta direta («De quando
+    # é…?») a resposta passa a trazer a descrição da peça e a dizer se está na visita sem lho perguntarem
+    # (mediana de 98 para 196 letras; falam da visita 6 → 20 de 36). Continua tudo na mensagem do utilizador
+    # (docs/prompts-sistema-e-utilizador.md).
     count = len(_CARD_LABEL.findall(context))
     selected = intent == "selected_artifact_question"
     if en:

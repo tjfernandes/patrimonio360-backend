@@ -163,7 +163,7 @@ class TestAuthorOnlyResults(_WithStoredSearch):
                          ("obras de Gregório Lopes", "gregório lopes", [0.1, 0.2], 0))
         # ao modelo vão as palavras do visitante
         self.assertEqual(len(preprocess.prompts), 2)
-        self.assertIn("«Gregório Lopes» é o nome de um artista.", preprocess.prompts[1])
+        self.assertIn("Artista: «Gregório Lopes»\n\nMensagem de um visitante do museu:", preprocess.prompts[1])
         self.assertIn("«Mostra-me obras de Gregório Lopes.»", preprocess.prompts[1])
 
     def test_more_results_are_only_the_authors_too(self) -> None:
@@ -291,9 +291,11 @@ class TestAuthorOnlyResults(_WithStoredSearch):
     def test_the_prompt_carries_the_visitors_words(self) -> None:
         prompt = build_author_only_prompt(message="Há esculturas de Machado de Castro?", words="Machado de Castro")
         self.assertIn("«Há esculturas de Machado de Castro?»", prompt)
-        self.assertEqual(prompt.count("«Machado de Castro»"), 5)
         self.assertIn('"resposta": "A", "B", "C" ou "D"}', prompt)
-        self.assertEqual(prompt.user, "Mensagem de um visitante do museu:\n«Há esculturas de Machado de Castro?»")
+        # a pergunta, na mensagem de sistema, é fixa; o nome do artista vai com a mensagem do visitante
+        self.assertNotIn("Machado de Castro", prompt.system)
+        self.assertEqual(prompt.user, "Artista: «Machado de Castro»\n\n"
+                                      "Mensagem de um visitante do museu:\n«Há esculturas de Machado de Castro?»")
 
 
 FOLLOW_UP = "Que mais obras existem deste autor?"

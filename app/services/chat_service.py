@@ -50,6 +50,7 @@ from app.services.catalogue_analytics import (
     parse_catalogue_analytics,
     readable_catalogue_date,
 )
+from app.prompts.parts import SplitPrompt
 from app.prompts.chat_prompts import (
     build_draft_opening_prompt,
     build_plain_opening_prompt,
@@ -85,7 +86,6 @@ from app.prompts.query_planner_prompts import (
     IMPLICIT_ARTIFACT_LETTERS,
     IMPLICIT_ARTIFACT_OPEN_LETTER,
     FOLLOW_UP_RESOLUTION_SYSTEM_PROMPT,
-    RETRIEVAL_QUERY_REWRITE_SYSTEM_PROMPT,
     build_follow_up_resolution_prompt,
     build_request_completion_prompt,
     build_request_reading_prompt,
@@ -10854,24 +10854,28 @@ class ChatService:
         return TemporalQuery(None, None, None, None)
 
     def _build_temporal_interpretation_prompt(self, text: str) -> str:
-        return "\n".join(
-            [
-                "Interpreta referencias temporais numa pergunta sobre patrimonio/museus.",
-                "A tarefa NAO e responder ao utilizador.",
-                "Extrai um intervalo de anos apenas se a pergunta mencionar anos, datas, seculos, decadas ou um periodo historico reconhecivel.",
-                "Para periodos historicos implicitos, resolve para o intervalo historico mais usado no contexto portugues/europeu.",
-                "Nao inventes datas se nao houver referencia temporal.",
-                "Responde apenas JSON neste formato:",
-                '{"start_year":1900,"end_year":1910,"expression":"expressao temporal mencionada","confidence":0.9}',
-                "Se nao houver referencia temporal, responde:",
-                '{"start_year":null,"end_year":null,"expression":null,"confidence":0.0}',
-                "Regras:",
-                "- start_year e end_year devem ser inteiros ou null.",
-                "- expression deve ser a expressao temporal presente na pergunta, sem traduzir.",
-                "- confidence deve estar entre 0 e 1.",
-                "- Se tiveres duvida, usa null/null com confidence baixa.",
-                f"pergunta: {text}",
-            ]
+        """As regras na mensagem de sistema e só a pergunta na do utilizador (até 2026-12-09 ia tudo na do
+        utilizador)."""
+        return SplitPrompt(
+            system="\n".join(
+                [
+                    "Interpreta referencias temporais numa pergunta sobre patrimonio/museus.",
+                    "A tarefa NAO e responder ao utilizador.",
+                    "Extrai um intervalo de anos apenas se a pergunta mencionar anos, datas, seculos, decadas ou um periodo historico reconhecivel.",
+                    "Para periodos historicos implicitos, resolve para o intervalo historico mais usado no contexto portugues/europeu.",
+                    "Nao inventes datas se nao houver referencia temporal.",
+                    "Responde apenas JSON neste formato:",
+                    '{"start_year":1900,"end_year":1910,"expression":"expressao temporal mencionada","confidence":0.9}',
+                    "Se nao houver referencia temporal, responde:",
+                    '{"start_year":null,"end_year":null,"expression":null,"confidence":0.0}',
+                    "Regras:",
+                    "- start_year e end_year devem ser inteiros ou null.",
+                    "- expression deve ser a expressao temporal presente na pergunta, sem traduzir.",
+                    "- confidence deve estar entre 0 e 1.",
+                    "- Se tiveres duvida, usa null/null com confidence baixa.",
+                ]
+            ),
+            user=f"pergunta: {text}",
         )
 
     async def _interpret_temporal_query(self, text: str) -> TemporalQuery:
@@ -11372,7 +11376,9 @@ class ChatService:
                 step="reescrita_da_pesquisa",
                 message=prompt,
                 response_format=ResponseFormatObject(type="json_object"),
-                system_prompt=RETRIEVAL_QUERY_REWRITE_SYSTEM_PROMPT,
+                # a instrução vai na mensagem de sistema pelo próprio prompt (split_at); até 2026-12-09 ia
+                # também aqui um resumo dela, e o modelo recebia as cinco primeiras linhas duas vezes
+                system_prompt=None,
                 model_override=None,
             )
         except Exception:
