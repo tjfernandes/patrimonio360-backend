@@ -125,6 +125,8 @@ from app.services.chat_session_store import (
     get_chat_session_store,
 )
 from app.services import function_calls
+from app.services import periods
+from app.services.periods import Period
 from app.services.chat_i18n import normalize_language, translate
 from app.services.function_calls import FunctionCall
 from app.services.draft_rewrite import AnswerDraft
@@ -391,6 +393,8 @@ class TemporalQuery:
     end_year: int | None
     expression: str | None = None
     confidence: float | None = None
+    # a época ou o estilo de que os anos vieram (app/services/periods.py): a palavra fica no texto da pesquisa
+    period: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -603,6 +607,12 @@ _HARDCODED_HISTORICAL_PERIODS: tuple[tuple[tuple[str, ...], TemporalQuery], ...]
         TemporalQuery(1828, 1834, "periodo miguelista", 1.0),
     ),
 )
+
+# «quinhentista» é do século XVI (os anos de 1500)
+_CENTURY_WORDS: dict[str, int] = {
+    "duzentista": 13, "trecentista": 14, "quatrocentista": 15, "quinhentista": 16, "seiscentista": 17,
+    "setecentista": 18, "oitocentista": 19, "novecentista": 20,
+}
 
 _ROMAN_CENTURY_NUMERALS: dict[str, int] = {
     "xv": 15,
@@ -4081,6 +4091,7 @@ class ChatService:
         visual_facts: dict[str, str] | None = None,
         fixed_opening: str | None = None,
         term: str | None = None,
+        period: Period | None = None,
     ) -> AnswerDraft:
         """O rascunho de uma resposta com vários cartões: a abertura e uma frase
         muito breve por cartão, escritas pelo modelo de pré-processamento.
@@ -4092,7 +4103,8 @@ class ChatService:
         primeira frase da descrição da ficha; a abertura, a uma frase feita.
         `fixed_opening` é a abertura das respostas por autor (os números do
         catálogo): não se pede outra. `term` é o termo de uma pergunta «o que é…?»
-        (explain_term), quando os cartões são as peças cujas fichas falam dele.
+        (explain_term), quando os cartões são as peças cujas fichas falam dele. `period` é a época ou o
+        estilo do pedido, quando os cartões foram escolhidos pelas datas dela.
 
         As frases vão nos cartões (`summaries`) e o rascunho não tem lista: a
         abertura responde ao que foi perguntado e é o texto todo."""
@@ -4106,6 +4118,7 @@ class ChatService:
                 return fixed_opening
             written, info = await self._draft_opening(
                 user_message=user_message, cards_text=self._draft_cards_text(cards, visual_facts), language=language, term=term,
+                period=period,
             )
             opening_info.update(info)
             return written
@@ -4144,7 +4157,8 @@ class ChatService:
     )
 
     async def _draft_opening(
-        self, *, user_message: str, cards_text: str, language: str | None, term: str | None = None
+        self, *, user_message: str, cards_text: str, language: str | None, term: str | None = None,
+        period: Period | None = None,
     ) -> tuple[str, dict[str, object]]:
         """A abertura de uma resposta com cartões, e o que se passou ao escrevê-la.
 
@@ -4155,9 +4169,11 @@ class ChatService:
         info: dict[str, object] = {}
         if term:
             info["opening_term"] = term
-            prompt = build_term_opening_prompt(user_message=user_message, term=term, cards=cards_text, language=language)
+            prompt = build_term_opening_prompt(user_message=user_message, term=term, cards=cards_text, language=language, period=period)
         else:
-            prompt = build_draft_opening_prompt(user_message=user_message, cards=cards_text, language=language)
+            prompt = build_draft_opening_prompt(user_message=user_message, cards=cards_text, language=language, period=period)
+        if period is not None:
+            info["opening_period"] = period.key
         written = await self._draft_ask(prompt, "abertura", 150, clean=clean)
         if written and self._OPENING_DENIES.search(written):
             log_event(logger, logging.INFO, "chat.opening.asked_again", request=user_message[:120], denied=written)
@@ -5694,6 +5710,9 @@ class ChatService:
                 kind = str(function_call.args.get("kind") or "")
                 return await self._answer_smalltalk_fast_path(reply=translate(self._SMALL_TALK_REPLIES[kind], language), **fast_kwargs)
 
+        # A época ou o estilo do pedido («peças barrocas»): os anos vêm da tabela e filtram a pesquisa.
+        request_period = self._request_period(function_call, function_message)
+
         try:
             router_decision = await self._route_message(
                 payload=payload,
@@ -6085,6 +6104,7 @@ class ChatService:
                     ),
                     only_ids=function_ids if scoped else None,
                     inventory_number=function_scope["inventory_number"],
+                    period=request_period,
                     sort=effective_sort,
                     result_window_size=text_results_window_size,
                     # Lido na mensagem do utilizador, nao na rewritten do router
@@ -6128,6 +6148,9 @@ class ChatService:
             if said_inventory_number:
                 found = "ficha encontrada" if retrieved_kind == "inventory" else "nenhuma ficha com esse número"
                 filter_parts.insert(0, f"número de inventário «{said_inventory_number}»: {found}")
+            period_filter = retrieval_request.get("temporal_query") if isinstance(retrieval_request.get("temporal_query"), dict) else None
+            if period_filter and period_filter.get("period"):
+                filter_parts.append(f"época {period_filter['period']}: {period_filter['start_year']}–{period_filter['end_year']}")
             if filter_parts:
                 log_event(
                     logger, logging.INFO, "chat.function_filters", conversation_id=conversation_id, query_id=query_id,
@@ -6660,6 +6683,8 @@ class ChatService:
                     fixed_opening=author_opening,
                     # «O que é um biombo?»: os cartões são as peças cujas fichas falam do termo
                     term=function_scope["term"],
+                    # «peças barrocas»: os cartões são as peças das datas dessa época
+                    period=periods.by_key(str((retrieval_request.get("temporal_query") or {}).get("period") or "")),
                 )
                 log_event(
                     logger, logging.INFO, "chat.draft",
@@ -8597,7 +8622,7 @@ class ChatService:
         if facet.key == "centuries":
             # «Tens peças do século XIX?», «da época medieval?»: diz um período, quer
             # peças e não a contagem
-            if (await self._interpret_temporal_query(payload.message)).start_year is not None:
+            if (await self._interpret_temporal_query(payload.message, period=self._period_said(payload.message))).start_year is not None:
                 return None
             return await self._answer_catalogue_analytics_fast_path(
                 analytics=AnalyticsQuery(kind=CENTURIES, subject="", in_tour=in_tour), **common
@@ -8725,7 +8750,7 @@ class ChatService:
         await self._emit_status(status_cb, "status.searching_collection", language=language)
 
         # período explícito («do século XVIII», «entre 1800 e 1850») como filtro
-        temporal = await self._interpret_temporal_query(payload.message)
+        temporal = await self._interpret_temporal_query(payload.message, period=self._period_said(payload.message))
         filters = self._merge_temporal_filter({}, temporal)
         subject = analytics.subject
         if temporal.start_year is not None and temporal.end_year is not None:
@@ -10310,9 +10335,11 @@ class ChatService:
         inventory_query: str | None = None,
         only_ids: set[str] | None = None,
         inventory_number: str | None = None,
+        period: Period | None = None,
     ) -> tuple[str, int, list[dict[str, object]], dict[str, Any]]:
         """`only_ids`: as peças a que os campos da função restringem a pesquisa (_function_scope).
-        `inventory_number`: o número de inventário que a função leu na mensagem."""
+        `inventory_number`: o número de inventário que a função leu na mensagem. `period`: a época ou o
+        estilo do pedido (_request_period)."""
         raw_query = (query or "").strip()
         overview_result = self._retrieve_museum_overview_context(
             museum_slug=museum_slug,
@@ -10337,7 +10364,7 @@ class ChatService:
         if inventory_result is not None:
             return inventory_result
 
-        temporal_query = await self._interpret_temporal_query(raw_query)
+        temporal_query = await self._interpret_temporal_query(raw_query, period=period)
         # O ambito da visita ("nesta visita", "no tour 360") tem de ser lido na
         # MENSAGEM ORIGINAL: a rewritten do router remove estas expressoes ao
         # extrair a expressao nominal pesquisavel, pelo que ler daqui perderia
@@ -10352,7 +10379,8 @@ class ChatService:
             retrieval_filters,
             tour_scope_expression,
         )
-        search_query = self._strip_temporal_expression_from_query(raw_query, temporal_query)
+        # a palavra de um estilo fica no texto («barrocas»): as datas filtram e ela ordena dentro delas
+        search_query = raw_query if temporal_query.period else self._strip_temporal_expression_from_query(raw_query, temporal_query)
         search_query = self._strip_tour_scope_expression_from_query(
             search_query,
             tour_scope_expression,
@@ -10398,7 +10426,7 @@ class ChatService:
             filters=filters,
             sort=sort,
         )
-        if llm_lexical_query:
+        if llm_lexical_query and not temporal_query.period:
             llm_lexical_query = self._strip_temporal_expression_from_query(
                 llm_lexical_query,
                 temporal_query,
@@ -10854,6 +10882,12 @@ class ChatService:
                 confidence=1.0,
             )
 
+        # «mobiliário setecentista», «pintura quinhentista»: o século dito pela centena
+        match = re.search(rf"\b({'|'.join(_CENTURY_WORDS)})s?\b", folded)
+        if match:
+            start_year = (_CENTURY_WORDS[match.group(1)] - 1) * 100 + 1
+            return TemporalQuery(start_year=start_year, end_year=start_year + 99, expression=match.group(0), confidence=1.0)
+
         return TemporalQuery(None, None, None, None)
 
     def _build_temporal_interpretation_prompt(self, text: str) -> str:
@@ -10881,7 +10915,28 @@ class ChatService:
             user=f"pergunta: {text}",
         )
 
-    async def _interpret_temporal_query(self, text: str) -> TemporalQuery:
+    @staticmethod
+    def _period_said(text: str) -> Period | None:
+        """A primeira época ou estilo que o texto nomeia (app/services/periods.py)."""
+        return next((period for period, _words in periods.found_in(text)), None)
+
+    def _request_period(self, call: FunctionCall | None, message: str) -> Period | None:
+        """A época ou o estilo do pedido, lido das palavras dele. Em explain_term é o termo («Fala-me do
+        barroco»). Numa peça concreta, num percurso, numa informação prática e na conversa não há época: o
+        título de uma peça («Presépio barroco») não é um filtro de datas. Em tudo o resto é a mensagem: uma
+        pesquisa, uma contagem, um pedido sem função e uma listagem que afinal segue para a pesquisa («Há
+        peças da época dos Descobrimentos?», que o modelo dá às vezes a list_values)."""
+        if call is not None and call.name == function_calls.EXPLAIN:
+            return self._period_said(str(call.args.get("term") or ""))
+        if call is not None and call.name in (function_calls.ARTWORK, function_calls.ROUTE, function_calls.INFO, function_calls.SMALL_TALK):
+            return None
+        return self._period_said(message)
+
+    async def _interpret_temporal_query(self, text: str, *, period: Period | None = None) -> TemporalQuery:
+        """Os anos de que o pedido fala. Por ordem: anos escritos («entre 1800 e 1850»), os períodos de
+        sempre («período pombalino»), um século, a época ou o estilo que quem chama leu no pedido (`period`)
+        e, com uma palavra de tempo na mensagem, o que o modelo disser. Datas escritas mandam na época:
+        «barroco do século XVII» é o século XVII."""
         explicit = self._extract_explicit_temporal_query(text)
         if explicit.start_year is not None and explicit.end_year is not None:
             return explicit
@@ -10893,6 +10948,10 @@ class ChatService:
         century = self._extract_century_temporal_query(text)
         if century.start_year is not None and century.end_year is not None:
             return century
+
+        if period is not None:
+            words = next((said for found, said in periods.found_in(text) if found is period), None)
+            return TemporalQuery(period.start_year, period.end_year, words, 1.0, period.key)
 
         folded = self._fold_query_text(text)
         temporal_hints = (
@@ -10964,6 +11023,7 @@ class ChatService:
             "expression": temporal_query.expression,
             "confidence": temporal_query.confidence,
             "include_unknown": False,
+            **({"period": temporal_query.period} if temporal_query.period else {}),
         }
 
     def _merge_temporal_filter(

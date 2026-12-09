@@ -8,7 +8,10 @@ esperados não pode vir. Os tipos são as categorias do MNAA.
 
 VARIADOS serviram para afinar as descrições; PESQUISA_NOVOS e OUTRAS_NOVOS foram escritos depois de as fixar
 (2026-12-07, docs/funcoes-no-chat.md). PECAS e TERMOS são de 2026-12-07, da ronda em que get_artwork passou a ter o
-título e o número de inventário separados e entrou explain_term: escritos antes de medir.
+título e o número de inventário separados e entrou explain_term: escritos antes de medir. PERIODOS são de
+2026-12-09, da ronda das épocas e dos estilos (app/services/periods.py): escritos antes de medir. A época não é um
+campo das funções (com um campo `period` o modelo acertava-a, mas piorava 5 de 165 casos antigos e inventava-a em
+7 pedidos sem época): lê-se da mensagem, e o que cada mensagem dá está em tests/test_periods.py.
 """
 
 VARIADOS = [
@@ -190,4 +193,39 @@ TERMOS = [
     ('Fala-me da pintura flamenga', 'explain_term', {'term': 'flamenga'}),
     ('O que quer dizer vanitas?', 'explain_term', {'term': 'vanitas'}),
     ('Quem era Santo António?', 'explain_term', {'term': 'antonio'}),
+]
+
+PERIODOS = [
+    ('Mostra-me peças barrocas', 'search_artworks', {}),
+    ('pinturas barrocas', 'search_artworks', {'type': 'pintura'}),
+    ('escultura gótica', 'search_artworks', {'type': 'escultura'}),
+    ('pintura do Renascimento', 'search_artworks', {'type': 'pintura'}),
+    ('Tens pinturas renascentistas?', 'search_artworks', {'type': 'pintura'}),
+    ('ourivesaria manuelina', 'search_artworks', {'type': 'ourivesaria'}),
+    ('mobiliário rococó', 'search_artworks', {'type': 'mobiliario'}),
+    ('peças medievais', 'search_artworks', {}),
+    ('arte da Idade Média', 'search_artworks', {}),
+    ('pintura maneirista', 'search_artworks', {'type': 'pintura'}),
+    ('peças do tempo de D. João V', 'search_artworks', {}),
+    ('mobiliário joanino', 'search_artworks', {'type': 'mobiliario'}),
+    ('peças neoclássicas', 'search_artworks', {}),
+    ('pintura romântica', 'search_artworks', {'type': 'pintura'}),
+    ('esculturas românicas', 'search_artworks', {'type': 'escultura'}),
+    ('Há peças da época dos Descobrimentos?', 'search_artworks', {}),
+    ('cómodas estilo D. Maria', 'search_artworks', {'type': ('opc', 'mobiliario')}),
+    ('móveis Luís XV', 'search_artworks', {'type': 'mobiliario'}),
+    ('peças pombalinas', 'search_artworks', {}),
+    ('pratas barrocas nesta visita', 'search_artworks', {'material': ('opc', 'prata'), 'in_tour_only': True, 'type': ('opc', 'ourivesaria')}),
+    ('Quantas peças barrocas há?', 'count_artworks', {}),
+    ('Quantas pinturas do Renascimento tem o museu?', 'count_artworks', {'type': 'pintura'}),
+    ('Quantas esculturas góticas há?', 'count_artworks', {'type': 'escultura'}),
+    # um século dito pela centena: century pode vir ou não (a pesquisa lê-o na mensagem)
+    ('mobiliário setecentista', 'search_artworks', {'type': 'mobiliario', 'century': ('opc', '18')}),
+    ('pintura quinhentista', 'search_artworks', {'type': 'pintura', 'century': ('opc', '16')}),
+    # uma pérola barroca é uma pérola irregular
+    ('colares de pérolas barrocas', 'search_artworks', {'material': ('opc', None)}),
+    ('O que é o rococó?', 'explain_term', {'term': 'rococo'}),
+    ('O que é o maneirismo?', 'explain_term', {'term': 'maneirismo'}),
+    ('Fala-me do Renascimento', 'explain_term', {'term': 'renascimento'}),
+    ('Faz-me um percurso pelo barroco', 'plan_route', {}),
 ]

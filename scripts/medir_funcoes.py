@@ -132,7 +132,7 @@ def erros_dos_campos(funcao, args, esperados):
         if campo == "in_tour_only" and dobrar(str(veio)) in ("false", "0", "nao"):
             veio = None
         if isinstance(quer, (tuple, list)):
-            if veio is not None and quer[1] is not None and dobrar(str(veio)) != dobrar(quer[1]):
+            if veio is not None and quer[1] is not None and dobrar(str(veio)) != dobrar(str(quer[1])):
                 erros.append(f"{campo} errado ({veio})")
         elif quer is None:
             if veio is not None:
@@ -200,7 +200,7 @@ async def principal():
         return res
 
     if "funcoes" in PARTES:
-        for nome in ("VARIADOS", "PESQUISA_NOVOS", "OUTRAS_NOVOS", "PECAS", "TERMOS"):
+        for nome in ("VARIADOS", "PESQUISA_NOVOS", "OUTRAS_NOVOS", "PECAS", "TERMOS", "PERIODOS"):
             lista = getattr(escolhas, nome)
             res = await asyncio.gather(*(escolha_de(s, m, semaforo) for m, _, _ in lista))
             funcao_certa = campos_certos = aceite = aceite_certos = 0

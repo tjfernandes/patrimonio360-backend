@@ -487,7 +487,34 @@ def build_draft_sentence_prompt(*, user_message: str | None, card: str, language
     return _card_summary_prompt(user_message=user_message, card=card, language=language)
 
 
-def build_draft_opening_prompt(*, user_message: str, cards: str, language: str | None = None) -> str:
+# Quando o pedido nomeia uma época ou um estilo («peças barrocas»): as fichas não registam o estilo e os
+# cartões foram escolhidos pelas datas (app/services/periods.py). Sem isto a abertura negava os cartões
+# («Estas peças não são barrocas, mas sim de épocas anteriores, como o século XVII»).
+_PERIOD_RULE_PT = (
+    "O pedido nomeia uma época ou um estilo. As fichas não dizem o estilo das peças: estas foram escolhidas pelas "
+    "datas, que são as dessa época. A frase fala da época: diz que são peças «da época» ou «do tempo» desse estilo e "
+    "diz os anos dela, como vêm em ÉPOCA DO PEDIDO. Não diz de cada peça que é desse estilo, nem que não é. "
+)
+_PERIOD_RULE_EN = (
+    "The request names a period or a style. The records do not state the style of the objects: these were chosen by "
+    "their dates, which are those of that period. The sentence speaks of the period: it says they are objects \"of the "
+    "time\" of that style and gives its years, as they come in PERIOD OF THE REQUEST. It does not say that each object "
+    "is of that style, nor that it is not. "
+)
+
+
+def _period_lines(period, *, english: bool) -> tuple[str, str]:
+    """(a regra para a mensagem de sistema, a linha para a do utilizador); vazias sem época."""
+    if period is None:
+        return "", ""
+    from app.services.periods import years_text
+
+    if english:
+        return _PERIOD_RULE_EN, f"PERIOD OF THE REQUEST: {years_text(period, english=True)}. The objects are of these dates.\n"
+    return _PERIOD_RULE_PT, f"ÉPOCA DO PEDIDO: {years_text(period)}. As peças são dessas datas.\n"
+
+
+def build_draft_opening_prompt(*, user_message: str, cards: str, language: str | None = None, period=None) -> str:
     """A abertura da resposta, com o pedido e os cartões que vão ser mostrados: é o texto todo, as peças
     dizem-se nos cartões. As regras vão na mensagem de sistema; as fichas e, no fim, o pedido do visitante,
     na do utilizador.
@@ -497,7 +524,11 @@ def build_draft_opening_prompt(*, user_message: str, cards: str, language: str |
     escolhidas para este pedido… diz sempre, pela positiva, o que elas são») negam 2, e «Tens biombos
     japoneses?» passa a abrir com «Sim, temos vários biombos japoneses…». Medido a 2026-12-09 em 199 pedidos
     reais (scripts/medir_abertura.py, docs/prompts-sistema-e-utilizador.md). As que ainda negam são
-    apanhadas pelo serviço (`_OPENING_DENIES`), que pede a de `build_plain_opening_prompt`."""
+    apanhadas pelo serviço (`_OPENING_DENIES`), que pede a de `build_plain_opening_prompt`.
+
+    `period`: a época ou o estilo do pedido (app/services/periods.py), quando os cartões são as peças dessas
+    datas."""
+    period_rule, period_line = _period_lines(period, english=_normalize_language(language) == "en")
     if _normalize_language(language) == "en":
         return SplitPrompt(
             system=(
@@ -511,9 +542,9 @@ def build_draft_opening_prompt(*, user_message: str, cards: str, language: str |
                 "picking one, and a date is given as it is in the records, without rounding it. These objects were "
                 "chosen for this request: they are the closest the museum has. The sentence always says, in the "
                 "affirmative, what they are or what they have to do with the request; what they lack is not said. "
-                f"{_OPENING_NEVER_EN}"
+                f"{period_rule}{_OPENING_NEVER_EN}"
             ),
-            user=f"RECORDS:\n{cards}\n\nVISITOR'S REQUEST: «{user_message}»\n\nReturn the JSON with the sentence that answers this request.",
+            user=f"RECORDS:\n{cards}\n\n{period_line}VISITOR'S REQUEST: «{user_message}»\n\nReturn the JSON with the sentence that answers this request.",
         )
     return SplitPrompt(
         system=(
@@ -526,9 +557,9 @@ def build_draft_opening_prompt(*, user_message: str, cards: str, language: str |
             "datas), a frase diz que são várias, sem escolher uma, e uma data diz-se como está nas fichas, sem a "
             "arredondar. Estas peças foram escolhidas para este pedido: são o que o museu tem de mais próximo. A frase "
             "diz sempre, pela positiva, o que elas são ou o que têm a ver com o pedido; o que lhes falta não se diz. "
-            f"{_OPENING_NEVER_PT}"
+            f"{period_rule}{_OPENING_NEVER_PT}"
         ),
-        user=f"FICHAS:\n{cards}\n\nPEDIDO DO VISITANTE: «{user_message}»\n\nDevolve o JSON com a frase que responde a este pedido.",
+        user=f"FICHAS:\n{cards}\n\n{period_line}PEDIDO DO VISITANTE: «{user_message}»\n\nDevolve o JSON com a frase que responde a este pedido.",
     )
 
 
@@ -560,10 +591,12 @@ def build_plain_opening_prompt(*, cards: str, language: str | None = None) -> st
     )
 
 
-def build_term_opening_prompt(*, user_message: str, term: str, cards: str, language: str | None = None) -> str:
+def build_term_opening_prompt(*, user_message: str, term: str, cards: str, language: str | None = None, period=None) -> str:
     """A abertura quando o visitante pergunta o que uma coisa é ou quem alguém foi (a função explain_term) e
     os cartões são as peças cujas fichas falam disso: responde com o que essas fichas dizem, e só com isso.
-    As regras vão na mensagem de sistema; as fichas, o termo e a pergunta do visitante, na do utilizador."""
+    As regras vão na mensagem de sistema; as fichas, o termo e a pergunta do visitante, na do utilizador.
+    `period`: quando o termo é uma época ou um estilo, os anos dela vão também."""
+    period_rule, period_line = _period_lines(period, english=_normalize_language(language) == "en")
     if _normalize_language(language) == "en":
         return SplitPrompt(
             system=(
@@ -573,10 +606,10 @@ def build_term_opening_prompt(*, user_message: str, term: str, cards: str, langu
                 "answer to the question: one or two short sentences, of at most 40 words in all, in English, with what "
                 "these records say about the term. Use only what is in the records: do not explain from what you know "
                 "by heart. If the records are not enough to answer, say only that the museum has these objects "
-                f"connected with the term. {_OPENING_NEVER_EN}"
+                f"connected with the term. {period_rule}{_OPENING_NEVER_EN}"
             ),
             user=(
-                f"RECORDS:\n{cards}\n\nTERM: «{term}»\nVISITOR'S QUESTION: «{user_message}»\n\n"
+                f"RECORDS:\n{cards}\n\n{period_line}TERM: «{term}»\nVISITOR'S QUESTION: «{user_message}»\n\n"
                 f"Return the JSON with the answer to this question, only with what the records say about «{term}»."
             ),
         )
@@ -587,10 +620,10 @@ def build_term_opening_prompt(*, user_message: str, term: str, cards: str, langu
             "fez. Cada cartão já diz o que a sua peça é. Tu escreves só a resposta à pergunta: uma ou duas frases curtas, "
             "com 40 palavras no máximo ao todo, em português de Portugal, com o que estas fichas dizem sobre o termo. Usa "
             "só o que está nas fichas: não expliques com o que sabes de memória. Se as fichas não chegam para responder, "
-            f"diz só que o museu tem estas peças ligadas ao termo. {_OPENING_NEVER_PT}"
+            f"diz só que o museu tem estas peças ligadas ao termo. {period_rule}{_OPENING_NEVER_PT}"
         ),
         user=(
-            f"FICHAS:\n{cards}\n\nTERMO: «{term}»\nPERGUNTA DO VISITANTE: «{user_message}»\n\n"
+            f"FICHAS:\n{cards}\n\n{period_line}TERMO: «{term}»\nPERGUNTA DO VISITANTE: «{user_message}»\n\n"
             f"Devolve o JSON com a resposta a esta pergunta, só com o que as fichas dizem sobre «{term}»."
         ),
     )
