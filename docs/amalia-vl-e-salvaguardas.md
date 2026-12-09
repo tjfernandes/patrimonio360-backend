@@ -50,29 +50,45 @@ Os 24 pares são fotografias de catálogo do acervo: o «recorte» é o centro d
 peças diferentes são, na maior parte, de tipos diferentes. É um teste fácil. Não foi comparado com o Qwen3-VL
 (decisão de 2026-12-07); com recortes reais, ver a secção seguinte.
 
-O modelo não dá a sua confiança: um «yes» vale 0,9 (acima de `POINT_VERIFY_MIN_CONFIDENCE`).
+O modelo não dá a sua confiança por escrito: conta a probabilidade que dá ao «yes» (ver a secção seguinte).
 
 ### Com toques reais (2026-12-09)
 
 Repetidos em produção 142 toques reais dos registos (sem hotspot) e vistos à mão, o recorte ao lado das 3
 candidatas: em 60 a peça certa estava em 1.º lugar, em 2 noutro lugar, em 73 não estava e 7 ficaram por decidir.
 Dos 135, com o prompt de cima o AMALIA-VL confirmou 21 peças certas, deu como certa uma peça errada em 13 e
-rejeitou as 3 em 38 em que a peça lá estava, quase sempre a 1.ª e com cosseno alto: o ângulo, os reflexos do
-vidro, a peça vista de longe ou cortada.
+rejeitou as 3 em 38 em que a peça lá estava.
 
-Juntar ao prompt que o ângulo, a luz, os reflexos e o enquadramento não contam deu o mesmo (20 certas,
-12 erradas, 39 rejeitadas); pedir também «os mesmos pormenores nos mesmos sítios» deu pior (18, 15, 38).
-O prompt ficou como estava.
+Porquê: o modelo descreve as duas imagens como a mesma peça («um homem de casaco azul-escuro com pormenores
+vermelhos e brancos, a segurar um bastão», dos dois lados) e responde «no», porque as fotografias são
+diferentes. Mudar a pergunta não resolveu (decidindo só pela resposta escrita):
 
-Mudou a decisão: quando o VLM rejeita as 3 e a 1.ª tem cosseno ≥ `POINT_VERIFY_FALLBACK_SCORE` (0,85),
-apresenta-se essa sem certeza («Não tenho a certeza, mas parece ser…», `confidence: "low"`,
-`verify.fallback: true`). Nos 135 toques: 39 certas em vez de 21 e nenhuma errada a mais. Nenhum dos 73
-toques sem a peça nas candidatas tinha a 1.ª acima de 0,84; com 0,80 entravam 5 erradas, com 0,83, 2.
+| Pergunta | Peça certa | Peça errada | «Não encontro» com a peça lá |
+|---|---|---|---|
+| A de cima, imagens de 384 px (a de produção) | 21 | 14 | 38 |
+| A de cima, imagens de 512 px | 28 | 16 | 30 |
+| A de cima + «o ângulo, a luz e os reflexos não contam» | 20 | 12 | 39 |
+| Lista de verificação (tipo, cena, cores, e depois a decisão) | 61 | 70 | 0 |
+| As três candidatas numa imagem, escolher uma ou nenhuma | 37 | 98 | 0 |
 
-E o «sim» do VLM só vale com cosseno ≥ `POINT_VERIFY_MIN_SCORE` 0,75 (era 0,6): das 13 peças erradas dadas
-por certas saem 8, sem perder nenhuma certa. Um «sim» recusado por isto passa pela mesma regra do «parece ser…».
-Com as duas mudanças, nos 135 toques: 39 certas, 5 erradas, 20 em que a peça estava nas candidatas e se diz
-«não encontro», 71 «não encontro» certos. Os dois valores foram escolhidos com estes mesmos toques.
+Falar ao modelo do ângulo, do vidro ou da distância distrai-o: em «procurar diferenças» passou a listar essas
+condições em vez de comparar as peças (não se mediu até ao fim). A lista de verificação diz «sim» a quase tudo;
+a escolha entre três nunca diz «nenhuma» e acerta a letra em 37 de 62, quando a ordem da pesquisa acerta em 60.
+
+O que funciona é ler a probabilidade do «yes» no passo da resposta (logprobs do vLLM): nas peças certas,
+mesmo quando escreve «no», o modelo ainda lhe dá alguma (5 a 8 % no retrato do bastão); nas outras, quase
+zero. Desde 2026-12-09 decide só o modelo, sem o cosseno da pesquisa: a primeira candidata, pela ordem da
+pesquisa, com P(«yes») ≥ `POINT_VERIFY_MIN_YES` (0,5 %) é a peça; nenhuma → «não encontro», com os cartões
+das parecidas. Nos 135 toques: 51 certas, 29 erradas (6 com a certa lá, 23 em toques sem a peça nas
+candidatas), 5 «não encontro» com a peça lá, 50 «não encontro» certos. Com 1 %: 46, 23, 12, 54; com 0,1 %:
+52, 32, 3, 48.
+
+O «sim» escrito do modelo erra 1 em cada 3 (26 certas, 13 erradas, todas em toques sem a peça nas
+candidatas), e exigir mais probabilidade não separa as duas. Por isso a peça escolhida pelo modelo vai sempre
+sem certeza («Não tenho a certeza, mas parece ser…», `confidence: "low"`); com certeza só o toque num hotspot.
+`point.verify.yes` guarda a P(«yes») de cada candidata. As regras por cosseno das versões anteriores
+(`POINT_VERIFY_MIN_SCORE`, `POINT_VERIFY_FALLBACK_SCORE`, `POINT_VERIFY_MIN_CONFIDENCE`) saíram. Os valores
+foram escolhidos com estes mesmos toques.
 
 ## O Qwen3-VL-8B
 

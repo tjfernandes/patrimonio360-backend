@@ -148,11 +148,12 @@ async def answer_point_and_ask(
     await _fill_image_names(service, outcome, docs_by_id, museum_slug=museum_slug, museum_id=museum_id)
     await _emit_point(status_cb, {"stage": "candidates", "request_id": request.request_id, "candidates": [c.payload() for c in outcome.candidates]})
 
-    # 4. a decisão. Com o VLM ligado (POINT_VERIFY_ENABLED) e a responder, é ele
-    # que decide entre as melhores candidatas: confirma uma → é essa, com
-    # certeza; nenhuma → «não encontro esta peça», com os cartões das parecidas,
-    # salvo se a primeira tiver cosseno ≥ POINT_VERIFY_FALLBACK_SCORE: essa,
-    # sem certeza («parece ser…»).
+    # 4. a decisão. Com o VLM ligado (POINT_VERIFY_ENABLED) e a responder, decide
+    # só ele, sem o cosseno: a primeira candidata a que dá P(sim) ≥
+    # POINT_VERIFY_MIN_YES é a peça, sempre sem certeza («parece ser…»), porque é
+    # um modelo fraco (medido 2026-12-09: o seu «sim» erra 1 em cada 3); nenhuma →
+    # «não encontro esta peça», com os cartões das parecidas. Com certeza, só o
+    # toque num hotspot.
     # Sem VLM: acima do limiar, com certeza; entre o chão e o limiar, a mesma
     # peça mas sem certeza («parece ser…»); abaixo, nada.
     floor = float(getattr(settings, "POINT_LOW_CONFIDENCE_FLOOR", 0.45))
@@ -168,27 +169,14 @@ async def answer_point_and_ask(
         outcome.timings_ms["verify"] = (time.monotonic() - verify_started) * 1000
         if result is not None:
             outcome.verify = result.payload()
-            panorama_keys = nav.panorama_inventory_keys(museum_slug=museum_slug, museum_id=museum_id, panorama_key=request.panorama_key)
             if result.status == "ok":
                 verified = True
                 outcome.confidence = "none"
-                if result.match is not None and result.confidence >= float(getattr(settings, "POINT_VERIFY_MIN_CONFIDENCE", 0.6)):
+                if result.match is not None:
                     chosen = top_k[result.match]
-                    in_panorama = bool(chosen.inventory_number) and nav.normalize_inventory_key(chosen.inventory_number) in panorama_keys
-                    if in_panorama or chosen.score >= float(getattr(settings, "POINT_VERIFY_MIN_SCORE", 0.75)):
-                        outcome.chosen = chosen
-                        outcome.confidence = "high" if chosen.score >= threshold else "verified"
-                        # a confirmada passa a primeira: é o primeiro cartão
-                        outcome.candidates = [chosen] + [c for c in outcome.candidates if c is not chosen]
-                    else:
-                        outcome.verify["rejected_by_score"] = True
-                if outcome.chosen is None:
-                    # o VLM não confirmou nenhuma, mas a primeira é muito parecida: no museu o ângulo,
-                    # a luz e os reflexos enganam-no (medido 2026-12-09); apresenta-se sem certeza
-                    fallback = float(getattr(settings, "POINT_VERIFY_FALLBACK_SCORE", 0.0) or 0.0)
-                    if fallback > 0 and top_k[0].score >= fallback:
-                        outcome.chosen, outcome.confidence = top_k[0], "low"
-                        outcome.verify["fallback"] = True
+                    outcome.chosen, outcome.confidence = chosen, "low"
+                    # a escolhida passa a primeira: é o primeiro cartão
+                    outcome.candidates = [chosen] + [c for c in outcome.candidates if c is not chosen]
     if not verified:
         if outcome.candidates and outcome.candidates[0].score >= threshold:
             outcome.chosen, outcome.confidence = outcome.candidates[0], "high"

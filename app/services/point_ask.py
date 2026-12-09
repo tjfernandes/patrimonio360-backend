@@ -258,6 +258,7 @@ class PointAskService:
             self._verifier = PointVerifier(
                 base_url=self.settings.POINT_VERIFY_BASE_URL, model=self.settings.POINT_VERIFY_MODEL,
                 api_key=self.settings.POINT_VERIFY_API_KEY, timeout_seconds=float(self.settings.POINT_VERIFY_TIMEOUT_SECONDS),
+                min_yes=float(self.settings.POINT_VERIFY_MIN_YES),
             )
         return self._verifier
 
