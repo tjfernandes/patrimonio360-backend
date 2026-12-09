@@ -185,6 +185,136 @@ class TestInTheChat(_Base):
         self.assertEqual(seen, [None])
 
 
+class TestBeforeChrist(_Base):
+    """«antes de Cristo» e «a.C.»: o catálogo guarda esses anos negativos."""
+
+    def _years(self, text: str):
+        service = self._service(self._settings())
+        found = asyncio.run(service._interpret_temporal_query(text))
+        return found.start_year, found.end_year
+
+    def test_before_christ(self) -> None:
+        self.assertEqual(self._years("Encontra estátuas antes de cristo de marmore"), (-10000, -1))
+        self.assertEqual(self._years("peças a.C."), (-10000, -1))
+        self.assertEqual(self._years("esculturas do século V a.C."), (-500, -401))
+        self.assertEqual(self._years("cerâmica do séc. VI antes de Cristo"), (-600, -501))
+
+    def test_after_christ(self) -> None:
+        self.assertEqual(self._years("esculturas romanas do século II d.C."), (101, 200))
+        self.assertEqual(self._years("peças depois de Cristo em mármore"), (1, 9999))
+        self.assertEqual(self._years("do século I a.C. ao século I d.C."), (-100, 100))
+        self.assertEqual(self._years("peças do século V antes de Cristo e do século II depois de Cristo"), (-500, 200))
+
+    def test_short_forms_and_years(self) -> None:
+        self.assertEqual(self._years("esculturas do século V aC"), (-500, -401))
+        self.assertEqual(self._years("cerâmica grega do séc. VI BC"), (-600, -501))
+        self.assertEqual(self._years("peças do século II dC"), (101, 200))
+        self.assertEqual(self._years("peças do século II AD"), (101, 200))
+        self.assertEqual(self._years("peças BC"), (-10000, -1))
+        self.assertEqual(self._years("peças de 590 a.C."), (-590, -590))
+        self.assertEqual(self._years("entre 500 a.C. e 100 d.C."), (-500, 100))
+        self.assertEqual(self._years("objetos romanos AD 79"), (79, 79))
+
+    def test_short_words_alone_are_not_an_era(self) -> None:
+        for text in ("Mostra-me a cerâmica", "peças da AC Milan", "retratos de D. Carlos", "obras ad hoc"):
+            self.assertEqual(self._years(text), (None, None), text)
+
+    def test_d_carlos_is_not_after_christ(self) -> None:
+        self.assertEqual(self._years("retratos de D. Carlos"), (None, None))
+
+    def test_without_it_nothing_changes(self) -> None:
+        self.assertEqual(self._years("esculturas do século V"), (None, None))
+        self.assertEqual(self._years("pinturas do século XVI"), (1501, 1600))
+        self.assertEqual(self._years("Mostra-me a cerâmica"), (None, None))
+
+    def test_the_words_leave_the_search_text(self) -> None:
+        service = self._service(self._settings())
+        text = "Encontra estátuas antes de cristo de marmore"
+        found = asyncio.run(service._interpret_temporal_query(text))
+        self.assertEqual(service._strip_temporal_expression_from_query(text, found), "Encontra estátuas de marmore")
+
+
+class TestDeniedOpening(unittest.TestCase):
+    def test_nao_sao_is_a_denial(self) -> None:
+        for text in ("Estas peças são estátuas de mármore, mas não são anteriores a Cristo.",
+                     "Estas peças não são relógios de mesa, mas sim mobiliário do século XVIII."):
+            self.assertTrue(ChatService._OPENING_DENIES.search(text), text)
+        self.assertFalse(ChatService._OPENING_DENIES.search("Estas peças são esculturas góticas, datadas entre 1350 e 1515."))
+
+
+class TestLegends(unittest.TestCase):
+    """As legendas das fotografias não sabem de datas: de um pedido com anos ficam as peças desses anos."""
+
+    DOCS = [
+        {"artifact_id": "a", "start_year": 1633, "end_year": 1633},
+        {"artifact_id": "b", "start_year": 1759, "end_year": 1761},
+        {"artifact_id": "c", "start_year": 1740, "end_year": 1760},
+        {"artifact_id": "d"},
+        {"artifact_id": "e", "start_year": 1700},
+        {"artifact_id": "f", "start_year": 1590, "end_year": 1599},
+    ]
+
+    def _kept(self, request: dict) -> list[str]:
+        return [doc["artifact_id"] for doc in ChatService._docs_in_request_years(list(self.DOCS), request)]
+
+    def test_only_the_pieces_of_those_years_stay(self) -> None:
+        barroco = {"temporal_query": {"start_year": 1600, "end_year": 1750, "period": "barroco"}}
+        self.assertEqual(self._kept(barroco), ["a", "c", "e"])
+        self.assertEqual(self._kept({"temporal_query": {"start_year": 1701, "end_year": 1800}}), ["b", "c"])
+
+    def test_without_years_in_the_request_all_stay(self) -> None:
+        for request in ({}, {"temporal_query": None}, {"temporal_query": {"start_year": None, "end_year": None}}):
+            self.assertEqual(self._kept(request), ["a", "b", "c", "d", "e", "f"])
+
+
+class TestOpeningLength(unittest.TestCase):
+    """Uma abertura de duas frases que passa o limite fica com a primeira, em vez de cair toda."""
+
+    FIRST = "A custódia é um objeto litúrgico em ourivesaria, geralmente em ouro ou prata, usado para guardar a hóstia consagrada."
+    SECOND = ("As peças do museu apresentam formas variadas, como bases polilobadas, pés com decoração vegetalista e "
+              "volutas, e ostensórios circulares, com técnicas de fundição, cinzelagem e esmalte, de D. Manuel a D. José.")
+
+    def test_the_sentences_that_fit_stay(self) -> None:
+        both = f"{self.FIRST} {self.SECOND}"
+        self.assertGreater(len(both), 300)
+        self.assertEqual(ChatService._whole_sentences_within(both, 300), self.FIRST)
+        self.assertEqual(ChatService._whole_sentences_within(both, 400), both)
+        self.assertEqual(ChatService._whole_sentences_within(self.FIRST, 300), self.FIRST)
+
+    def test_a_title_is_not_the_end_of_a_sentence(self) -> None:
+        text = "O retrato de D. Sebastião e o de S. Vicente são do séc. XVI e vieram de Lisboa. " + "Outra frase que não cabe no limite pedido. " * 3
+        self.assertEqual(ChatService._whole_sentences_within(text, 100), "O retrato de D. Sebastião e o de S. Vicente são do séc. XVI e vieram de Lisboa.")
+
+    def test_one_sentence_too_long_is_still_refused(self) -> None:
+        long = "Estas peças " + "são muito variadas e " * 20 + "antigas."
+        self.assertEqual(ChatService._whole_sentences_within(long, 300), long)
+        self.assertEqual(ChatService._draft_sentence(ChatService._whole_sentences_within(long, 300), limit=300), "")
+
+
+class TestOpeningInTheService(_Base):
+    def _prompt(self, **kwargs):
+        service = self._service(self._settings())
+        asked: list = []
+
+        async def _draft_ask(prompt, *_args, **_kwargs):
+            asked.append(prompt)
+            return "Uma frase."
+
+        service._draft_ask = _draft_ask
+        _written, info = asyncio.run(service._draft_opening(user_message="O que é o maneirismo?", cards_text=TestOpening.CARDS, language="pt", **kwargs))
+        return asked[0], info
+
+    def test_the_period_goes_only_without_a_term(self) -> None:
+        maneirismo = periods.by_key("maneirismo")
+        prompt, info = self._prompt(period=maneirismo)
+        self.assertIn("ÉPOCA DO PEDIDO: o maneirismo", prompt.user)
+        self.assertEqual(info, {"opening_period": "maneirismo"})
+        prompt, info = self._prompt(period=maneirismo, term="maneirismo")
+        self.assertNotIn("ÉPOCA DO PEDIDO", prompt.user)
+        self.assertIn("TERMO: «maneirismo»", prompt.user)
+        self.assertEqual(info, {"opening_term": "maneirismo"})
+
+
 class TestOpening(unittest.TestCase):
     CARDS = "[doc_1] Título: Arcaz | Inventário: 1 Mov\n    Categoria: Mobiliário | Data: século XVII"
 
@@ -200,9 +330,10 @@ class TestOpening(unittest.TestCase):
                 prompt = build_draft_opening_prompt(user_message="peças barrocas", cards=self.CARDS, language=language, period=barroco)
                 self.assertIn(line, prompt.user)
                 self.assertIn(rule, prompt.system)
-                term = build_term_opening_prompt(user_message="Fala-me do barroco", term="barroco", cards=self.CARDS, language=language, period=barroco)
-                self.assertIn(line.split("\n")[0], term.user)
-                self.assertIn(rule, term.system)
+                # quando os cartões são as fichas que falam do termo, a abertura diz o que elas dizem dele
+                term = build_term_opening_prompt(user_message="Fala-me do barroco", term="barroco", cards=self.CARDS, language=language)
+                self.assertNotIn(line.split("\n")[0], term.user)
+                self.assertNotIn(rule, term.system)
 
     def test_without_a_period_nothing_changes(self) -> None:
         for language in ("pt", "en"):

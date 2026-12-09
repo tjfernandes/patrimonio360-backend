@@ -3960,6 +3960,25 @@ class ChatService:
             return ""
         return text if text[-1] in ".!?…" else text + "."
 
+    # o fim de uma frase: pontuação depois de uma palavra (não de «D.», «S.», «séc.») e maiúscula a seguir
+    _SENTENCE_END = re.compile(r"(?<=[a-zà-ü0-9)»”]{4}[.!?…])\s+(?=[A-ZÀ-Ü«“])")
+
+    @classmethod
+    def _whole_sentences_within(cls, value: Any, limit: int) -> str:
+        """As frases inteiras do texto que cabem no limite. Uma abertura de duas frases que o passava caía
+        toda e ficava «Encontrei estas peças.» («O que é uma custódia?», 304 caracteres, 2026-12-09): agora
+        fica a primeira frase. Se nem essa cabe, o texto segue como veio e quem chama recusa-o."""
+        text = re.sub(r"\s+", " ", str(value or "")).strip()
+        if len(text) <= limit:
+            return text
+        kept = ""
+        for sentence in cls._SENTENCE_END.split(text):
+            longer = f"{kept} {sentence}".strip()
+            if len(longer) > limit:
+                break
+            kept = longer
+        return kept or text
+
     # o cartão do frontend corta ao fim de três linhas
     _CARD_SUMMARY_MAX_CHARS = 220
     # um gerúndio em minúsculas, com ou sem «-se»; nomes próprios e o início da frase ficam de fora
@@ -4151,7 +4170,9 @@ class ChatService:
 
     # uma abertura que diz que não há o que foi pedido («Não temos…», «Não existem…», «nenhuma das peças…»)
     _OPENING_DENIES = re.compile(
-        r"\b(?:n[aã]o (?:temos|h[aá]|tem|encontr\w+|existem?|disp\w+|possu\w+)|nenhum\w*|sem (?:pe[cç]as|resultados)"
+        # «não são» é a negação que mais escapava («Estas peças não são relógios de mesa», «… não são anteriores
+        # a Cristo», «Estas pinturas não são flamengas»): 4 das aberturas más da volta de 2026-12-09
+        r"\b(?:n[aã]o (?:temos|h[aá]|tem|encontr\w+|existem?|disp\w+|possu\w+|s[aã]o)|nenhum\w*|sem (?:pe[cç]as|resultados)"
         r"|(?:we|i) (?:do not|don't|did not|didn't|could not|couldn't) (?:have|find)|there (?:are|is) no|none of|no such)\b",
         re.IGNORECASE,
     )
@@ -4165,15 +4186,18 @@ class ChatService:
         O modelo propõe e o backend confere: uma abertura que nega («Não temos biombos japoneses») vai ao
         lado de cartões que a pesquisa encontrou, e o modelo só viu essas fichas, não o museu. Essa não
         segue: pede-se outra, sem o pedido, que diga só o que as peças são. Vazio: fica a frase feita."""
-        clean = lambda value: self._without_gerund(self._draft_sentence(value, limit=300))  # noqa: E731
+        clean = lambda value: self._without_gerund(self._draft_sentence(self._whole_sentences_within(value, 300), limit=300))  # noqa: E731
         info: dict[str, object] = {}
         if term:
             info["opening_term"] = term
-            prompt = build_term_opening_prompt(user_message=user_message, term=term, cards=cards_text, language=language, period=period)
+            # os cartões são as fichas que falam do termo: a abertura diz o que elas dizem dele. Com a época
+            # à frente passava a dizer só os anos («O maneirismo desenvolveu-se entre cerca de 1520 e 1620»,
+            # em vez de «manifesta-se nesta pintura através da linha ondulante do desenho», 2026-12-09).
+            prompt = build_term_opening_prompt(user_message=user_message, term=term, cards=cards_text, language=language)
         else:
             prompt = build_draft_opening_prompt(user_message=user_message, cards=cards_text, language=language, period=period)
-        if period is not None:
-            info["opening_period"] = period.key
+            if period is not None:
+                info["opening_period"] = period.key
         written = await self._draft_ask(prompt, "abertura", 150, clean=clean)
         if written and self._OPENING_DENIES.search(written):
             log_event(logger, logging.INFO, "chat.opening.asked_again", request=user_message[:120], denied=written)
@@ -6185,7 +6209,8 @@ class ChatService:
                 )
             if multimodal_outcome is not None:
                 visual_caption_ranks = self._caption_branch_ranks(multimodal_outcome)
-                retrieved_docs = list(multimodal_outcome.docs)
+                # as legendas das fotografias não sabem de datas: num pedido com anos ficam as peças desses anos
+                retrieved_docs = self._docs_in_request_years(list(multimodal_outcome.docs), retrieval_request)
                 if function_category or function_ids is not None:
                     # as legendas das fotografias trazem peças de outros tipos e de fora do que a função pediu
                     # (o material, o título): ficam as que cabem
@@ -10854,6 +10879,78 @@ class ChatService:
             return None
         return century
 
+    # «antes de Cristo», «a.C.» (dobrado fica «a c»), «antes da era cristã», «BC»
+    _BEFORE_CHRIST = r"(?:antes\s+de\s+cristo|a\s+c|antes\s+da\s+era\s+(?:crista|comum)|before\s+christ|bce?)"
+    # «depois de Cristo», «d.C.» (dobrado fica «d c»), «da era cristã», «AD»
+    _AFTER_CHRIST = r"(?:depois\s+de\s+cristo|d\s+c|da\s+era\s+(?:crista|comum)|after\s+christ|anno\s+domini|a\s+d)"
+    # as siglas curtas sem pontos («aC», «dC», «AD», «CE») só contam depois de um século ou de um ano: sozinhas
+    # são palavras de mais («ac», «ad»)
+    _BEFORE_CHRIST_SHORT = r"(?:ac|bc|bce)"
+    _AFTER_CHRIST_SHORT = r"(?:dc|ad|ce)"
+    _ERA_CENTURY = r"\b(?:seculo|sec|century)\s+([ivxlcdm]+|[0-9]{1,2}(?:o|a|st|nd|rd|th)?)\s+"
+    # um ano: «500 a.C.», «no ano 79 d.C.», «AD 79»
+    _ERA_YEAR = r"\b([0-9]{1,4})\s+"
+
+    @staticmethod
+    def _low_century(token: str) -> int | None:
+        """O número de um século escrito em romano ou em algarismos, também os baixos (I a L), que
+        _parse_supported_century não aceita."""
+        if token.isalpha():
+            roman = {"i": 1, "v": 5, "x": 10, "l": 50, "c": 100, "d": 500, "m": 1000}
+            values = [roman[letter] for letter in token]
+            century = sum(-v if i + 1 < len(values) and v < values[i + 1] else v for i, v in enumerate(values))
+        else:
+            century = int(re.match(r"[0-9]+", token).group(0))
+        return century if 1 <= century <= 50 else None
+
+    def _extract_before_christ_temporal_query(self, text: str) -> TemporalQuery:
+        """Os anos antes e depois de Cristo, ditos assim. O catálogo guarda os anos antes de Cristo negativos
+        (o Efebo, «século V a.C.», é −500 a −401; o Apolo, «século I a.C. – século I d.C.», é −100 a 100).
+        «século V a.C.» é −500 a −401 e «século II d.C.» é 101 a 200; «antes de Cristo» sozinho é tudo até ao
+        ano −1 e «depois de Cristo» sozinho tudo desde o ano 1; os dois no mesmo pedido («do século I a.C. ao
+        século II d.C.») vão de um ao outro. Sem isto «estátuas antes de Cristo de mármore» não tinha filtro
+        de datas e a abertura dizia «não são anteriores a Cristo» ao lado de esculturas do Renascimento e de
+        Rodin (2026-12-09); e «século V a.C.» era 401–500."""
+        folded = self._fold_query_text(text)
+        before = re.search(rf"\b{self._BEFORE_CHRIST}\b", folded) if folded else None
+        after = re.search(rf"\b{self._AFTER_CHRIST}\b", folded) if folded else None
+        short = re.search(rf"\b(?:{self._BEFORE_CHRIST_SHORT}|{self._AFTER_CHRIST_SHORT})\b", folded) if folded else None
+        if before is None and after is None and short is None:
+            return TemporalQuery(None, None, None, None)
+        ranges: list[tuple[int, int, int, int]] = []  # (início, fim, posição, fim da expressão)
+        eras = (
+            (-1, rf"(?:{self._BEFORE_CHRIST}|{self._BEFORE_CHRIST_SHORT})"),
+            (1, rf"(?:{self._AFTER_CHRIST}|{self._AFTER_CHRIST_SHORT})"),
+        )
+        for era, marker in eras:
+            for match in re.finditer(rf"{self._ERA_CENTURY}{marker}\b", folded):
+                century = self._low_century(match.group(1))
+                if century is None:
+                    continue
+                if era < 0:
+                    ranges.append((-century * 100, -(century - 1) * 100 - 1, match.start(), match.end()))
+                else:
+                    ranges.append(((century - 1) * 100 + 1, century * 100, match.start(), match.end()))
+            for match in re.finditer(rf"{self._ERA_YEAR}{marker}\b", folded):
+                if any(r[2] <= match.start() < r[3] for r in ranges):
+                    continue
+                year = int(match.group(1)) * era
+                ranges.append((year, year, match.start(), match.end()))
+            if era > 0:  # «AD 79»: a sigla antes do ano
+                for match in re.finditer(r"\b(?:ad|a\s+d)\s+([0-9]{1,4})\b", folded):
+                    year = int(match.group(1))
+                    ranges.append((year, year, match.start(), match.end()))
+        if ranges:
+            first, last = min(ranges, key=lambda r: r[2]), max(ranges, key=lambda r: r[3])
+            return TemporalQuery(
+                min(r[0] for r in ranges), max(r[1] for r in ranges), folded[first[2]:last[3]], 1.0
+            )
+        if (before is None) == (after is None):  # os dois sem séculos nem anos, ou só uma sigla curta sozinha
+            return TemporalQuery(None, None, None, None)
+        if before is not None:
+            return TemporalQuery(-10000, -1, before.group(0), 1.0)
+        return TemporalQuery(1, 9999, after.group(0), 1.0)
+
     def _extract_century_temporal_query(self, text: str) -> TemporalQuery:
         folded = self._fold_query_text(text)
         if not folded:
@@ -10936,7 +11033,11 @@ class ChatService:
         """Os anos de que o pedido fala. Por ordem: anos escritos («entre 1800 e 1850»), os períodos de
         sempre («período pombalino»), um século, a época ou o estilo que quem chama leu no pedido (`period`)
         e, com uma palavra de tempo na mensagem, o que o modelo disser. Datas escritas mandam na época:
-        «barroco do século XVII» é o século XVII."""
+        «barroco do século XVII» é o século XVII. Antes de tudo, «antes de Cristo»: os anos são negativos."""
+        before_christ = self._extract_before_christ_temporal_query(text)
+        if before_christ.start_year is not None and before_christ.end_year is not None:
+            return before_christ
+
         explicit = self._extract_explicit_temporal_query(text)
         if explicit.start_year is not None and explicit.end_year is not None:
             return explicit
@@ -11025,6 +11126,26 @@ class ChatService:
             "include_unknown": False,
             **({"period": temporal_query.period} if temporal_query.period else {}),
         }
+
+    @staticmethod
+    def _docs_in_request_years(docs: list[dict[str, object]], retrieval_request: dict[str, Any]) -> list[dict[str, object]]:
+        """As peças que são dos anos do pedido («pratas barrocas», «do século XVII»), pela regra do filtro da
+        pesquisa: os anos da peça tocam os do pedido, e uma peça sem anos fica de fora. Sem anos no pedido
+        ficam todas. A pesquisa de texto já vem filtrada; a das legendas das fotografias não («pratas
+        barrocas nesta visita» mostrava pratos de 1756–1761, 2026-12-09)."""
+        years = retrieval_request.get("temporal_query")
+        if not isinstance(years, dict) or not isinstance(years.get("start_year"), int) or not isinstance(years.get("end_year"), int):
+            return docs
+        kept = []
+        for doc in docs:
+            start, end = doc.get("start_year"), doc.get("end_year")
+            if not isinstance(start, int) and not isinstance(end, int):
+                continue
+            first = start if isinstance(start, int) else end
+            last = end if isinstance(end, int) else start
+            if first <= years["end_year"] and last >= years["start_year"]:
+                kept.append(doc)
+        return kept
 
     def _merge_temporal_filter(
         self,

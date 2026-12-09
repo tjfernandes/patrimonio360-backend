@@ -25,7 +25,8 @@ anos de cada um. Quando o pedido nomeia um:
   continua no texto («barrocas»), para ordenar dentro delas.
 - **Contagem** (`count_artworks`): conta as peças desses anos; a resposta diz os anos («entre 1600 e 1750»).
 - **Explicação** (`explain_term`, «Fala-me do barroco»): as fichas que falam do termo e são desses anos; sem
-  nenhuma, as peças desses anos.
+  nenhuma, as peças desses anos. Quando há fichas que falam do termo («O que é o maneirismo?»), a
+  abertura diz o que elas dizem dele e não recebe a época: com ela passava a dizer só os anos.
 - **Abertura**: recebe a época e os anos («ÉPOCA DO PEDIDO: o barroco, de cerca de 1600 a 1750. As peças são
   dessas datas.») e a regra de falar da época, sem dizer de cada peça que é, ou que não é, desse estilo.
 - `get_artwork`, `plan_route`, `museum_info` e `small_talk` não têm época: o título de uma peça («Presépio
@@ -106,3 +107,27 @@ pinturas de 1600–1750; «escultura gótica» de 299 resultados com peças do s
 - «esculturas românicas» não encontra nada: o MNAA não tem esculturas de 1000–1250.
 - Os percursos (`plan_route`) não usam a tabela.
 - A resposta a uma só peça (`resposta_final`) não recebe a época.
+
+## Correções depois de publicar (2026-12-09)
+
+Vistas ao repetir as 272 perguntas de teste em produção.
+
+- **A abertura de um termo não recebe a época.** Em «O que é o maneirismo?» os cartões são as fichas que
+  falam do termo; com a época à frente a abertura passava a dizer só os anos («desenvolveu-se entre cerca de
+  1520 e 1620, período em que foram criadas as peças do museu»), em vez do que as fichas dizem («manifesta-se
+  nesta pintura através da linha ondulante do desenho»).
+- **As legendas das fotografias respeitam os anos do pedido.** A pesquisa de texto já vinha filtrada; a das
+  legendas não, e «pratas barrocas nesta visita» mostrava pratos de 1756–1761. Vale para qualquer pedido com
+  anos (uma época, um século, «entre 1800 e 1850»).
+- **Uma abertura comprida fica com as frases que cabem.** Acima de 300 caracteres caía toda e ficava
+  «Encontrei estas peças.» («O que é uma custódia?», «Quem foi Santa Catarina?»). Não vem das épocas: viu-se
+  na mesma volta.
+- **«antes de Cristo» filtra as datas.** O catálogo guarda esses anos negativos (o Efebo, «século V a.C.», é
+  −500 a −401), mas o pedido não os lia: «Encontra estátuas antes de cristo de marmore» mostrava esculturas
+  do Renascimento e de Rodin e a abertura dizia «não são anteriores a Cristo». Agora «antes de Cristo» e
+  «a.C.» são os anos até −1, e «século V a.C.» é −500 a −401 (antes dava 401–500). O mesmo com «depois de Cristo» e «d.C.»: «século II d.C.» é 101 a 200,
+  e «do século I a.C. ao século I d.C.» é −100 a 100. Valem também as siglas sem pontos e em inglês (aC, dC, BC, AD;
+  as curtas só depois de um século ou de um ano) e os anos («590 a.C.», «entre 500 a.C. e 100 d.C.», «AD 79»).
+- **«não são» é uma negação.** A abertura que diz «Estas peças não são relógios de mesa» é pedida outra
+  vez, como as que dizem «não temos». Na volta de 2026-12-09 foram 8 aberturas, todas a negar ou a
+  ressalvar o pedido.
