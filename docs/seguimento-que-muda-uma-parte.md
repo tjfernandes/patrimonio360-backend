@@ -1,5 +1,8 @@
 # Um seguimento que muda uma parte do pedido
 
+**Substituído no mesmo dia por docs/seguimentos.md**: a segunda pergunta passou a partir do último pedido
+completo e a ter exemplos como turnos de conversa.
+
 2026-12-09.
 
 ## O problema

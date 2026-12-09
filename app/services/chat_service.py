@@ -87,7 +87,7 @@ from app.prompts.query_planner_prompts import (
     IMPLICIT_ARTIFACT_OPEN_LETTER,
     FOLLOW_UP_RESOLUTION_SYSTEM_PROMPT,
     build_follow_up_resolution_prompt,
-    build_request_completion_prompt,
+    build_follow_up_request_prompt,
     build_request_reading_prompt,
     build_retrieval_query_rewrite_prompt,
     build_visual_request_prompt,
@@ -5636,6 +5636,9 @@ class ChatService:
                     used_request=bool(reading_request),
                     policy_reason=context_policy.get("reason"),
                 )
+
+        # o pedido completo desta mensagem, de que parte um seguimento na mensagem seguinte
+        state.last_request = reading_request or payload.message
 
         # Quick win LLM-01: saudação/small talk pura não precisa de router nem
         # de LLM (custava 2 chamadas remotas e inventava peças). A deteção é a
@@ -11425,21 +11428,42 @@ class ChatService:
             return None
         language = str(data.get("lingua") or "").strip().lower()
         request = str(data.get("pedido") or "").strip()
-        if data["seguimento"] and self._fold_query_text(request) in {"", self._fold_query_text(cleaned)}:
-            # é um seguimento mas o pedido veio como a mensagem: a AMÁLIA completa-o quando só se lhe pede isso
-            request = await self._complete_follow_up_request(message=cleaned, state=state) or request
+        follow_up = bool(data["seguimento"])
+        if follow_up:
+            # O pedido completo de um seguimento vem sempre da segunda pergunta, que parte do último pedido completo e
+            # tem exemplos: o da leitura perdia o resto do pedido («e depois de cristo?» → «Depois de Cristo?»,
+            # 2026-12-09). Se a segunda pergunta devolver a mensagem como veio, ela percebe-se sozinha: a leitura
+            # tinha-a por seguimento sem o ser (3 de 4 mensagens completas depois de uma conversa, na medição).
+            completed = await self._complete_follow_up_request(message=cleaned, state=state)
+            if completed and self._fold_query_text(completed) == self._fold_query_text(cleaned):
+                follow_up, request = False, cleaned
+            elif completed:
+                request = completed
         return {
             "language": language if language in {"pt", "en", "es"} else None,
-            "follow_up": bool(data["seguimento"]),
+            "follow_up": follow_up,
             "request": request,
         }
 
+    def _previous_request(self, state: ChatSessionState) -> str:
+        """O último pedido completo do visitante: o guardado na sessão ou, sem ele, a última mensagem dele."""
+        if (state.last_request or "").strip():
+            return state.last_request.strip()
+        previous = [turn for turn in state.history[:-1] if str(getattr(turn, "role", "")) == "user"]
+        return re.sub(r"\s+", " ", str(previous[-1].text or "")).strip() if previous else ""
+
     async def _complete_follow_up_request(self, *, message: str, state: ChatSessionState) -> str:
-        """O pedido de um seguimento, completado com a conversa anterior. Vazio se a chamada falhar."""
+        """O pedido de um seguimento, completado a partir do último pedido completo e do que o guia mostrou a seguir.
+        Vazio se a chamada falhar ou não houver pedido anterior."""
+        previous_request = self._previous_request(state)
+        if not previous_request:
+            return ""
+        guide_lines = [line for line in self._request_reading_history(state) if line.startswith("Guia: ")]
+        shown = guide_lines[-1][len("Guia: "):] if guide_lines else ""
         try:
             response = await self.preprocess_llm_service.generate(
                 step="pedido_completo",
-                message=build_request_completion_prompt(history_lines=self._request_reading_history(state), message=message),
+                message=build_follow_up_request_prompt(previous_request=previous_request, shown=shown, message=message),
                 response_format=ResponseFormatObject(type="json_object"),
                 system_prompt=None,
                 model_override=None,

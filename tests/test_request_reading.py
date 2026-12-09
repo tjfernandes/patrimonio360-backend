@@ -92,41 +92,75 @@ class TestHistory(unittest.TestCase):
         self.assertEqual(_service()._request_reading_history(_state(("user", "Olá"))), [])
 
 
+class _TwoAnswers(_LLM):
+    """A leitura diz que é seguimento; a segunda pergunta responde `second` (ou nada)."""
+
+    def __init__(self, second, reading_request: str = "Quem o pintou e quando?") -> None:
+        super().__init__()
+        self.second, self.reading_request = second, reading_request
+
+    async def generate(self, **kwargs):
+        self.calls.append(kwargs)
+        if kwargs.get("step") == "pedido_completo":
+            return SimpleNamespace(parsed_json=self.second)
+        return SimpleNamespace(parsed_json={"lingua": "pt", "seguimento": True, "pedido": self.reading_request})
+
+
 class TestReading(unittest.TestCase):
     def _read(self, llm, state=FOLLOW_UP):
         return asyncio.run(_service(llm)._read_request_with_llm(message="Quem o pintou e quando?", state=state, museum_name="MNAA"))
 
-    def test_valid_answer(self) -> None:
-        llm = _LLM({"lingua": "PT", "seguimento": True, "pedido": " Quem pintou as Tentações de Santo Antão e quando? "})
-        self.assertEqual(self._read(llm), {"language": "pt", "follow_up": True, "request": "Quem pintou as Tentações de Santo Antão e quando?"})
+    def test_a_standalone_message_is_one_question(self) -> None:
+        llm = _LLM({"lingua": "PT", "seguimento": False, "pedido": " Quem pintou as Tentações de Santo Antão? "})
+        self.assertEqual(self._read(llm), {"language": "pt", "follow_up": False, "request": "Quem pintou as Tentações de Santo Antão?"})
         (call,) = llm.calls
         self.assertEqual(call["response_format"].type, "json_object")
         self.assertIn("MENSAGEM DO VISITANTE:\n«Quem o pintou e quando?»", call["message"])
         self.assertIn("Bosch, Hieronymus", call["message"])
 
-    def test_a_follow_up_that_came_back_as_the_message_is_completed_by_a_second_question(self) -> None:
-        # a AMÁLIA reconhece o seguimento mas copia a mensagem: completa-a quando só se lhe pede isso
-        class _TwoAnswers(_LLM):
-            async def generate(self, **kwargs):
-                self.calls.append(kwargs)
-                if kwargs.get("step") == "pedido_completo":
-                    return SimpleNamespace(parsed_json={"pedido": "A mensagem reescrita é: 'Quem pintou as Tentações de Santo Antão e quando?'"})
-                return SimpleNamespace(parsed_json={"lingua": "pt", "seguimento": True, "pedido": "Quem o pintou e quando?"})
-
-        llm = _TwoAnswers()
+    def test_a_follow_up_is_always_completed_by_the_second_question(self) -> None:
+        # o pedido da leitura perdia o resto do pedido («e depois de cristo?» → «Depois de Cristo?»): o que fica é o da
+        # segunda pergunta, que parte do último pedido completo e do que o guia mostrou
+        llm = _TwoAnswers({"pedido": "A mensagem reescrita é: 'Quem pintou as Tentações de Santo Antão e quando?'"},
+                          reading_request="Quem pintou e quando?")
         self.assertEqual(self._read(llm), {"language": "pt", "follow_up": True, "request": "Quem pintou as Tentações de Santo Antão e quando?"})
         self.assertEqual([call.get("step") for call in llm.calls], ["leitura_do_pedido", "pedido_completo"])
         second = llm.calls[1]["message"]
-        self.assertIn("Reescreves a mensagem de forma completa", second.system)
-        self.assertIn("MENSAGEM DO VISITANTE:\n«Quem o pintou e quando?»", second.user)
-        self.assertIn("Bosch, Hieronymus", second.user)
+        self.assertIn("PEDIDO ANTERIOR", second.system)
+        self.assertEqual(second.user, "PEDIDO ANTERIOR: Onde estão as Tentações de Santo Antão?\n"
+                                      "O GUIA: mostrou 2 peças: Tentações de Santo Antão (1498 Pint, Bosch, Hieronymus); "
+                                      "Tentações de Santo Antão (1470 Pint)\nMENSAGEM NOVA: «Quem o pintou e quando?»")
+        self.assertGreaterEqual(len(second.turns), 8)
 
-    def test_the_second_question_is_only_for_follow_ups_left_unresolved(self) -> None:
-        for parsed in ({"lingua": "pt", "seguimento": False, "pedido": "Quem o pintou e quando?"},
-                       {"lingua": "pt", "seguimento": True, "pedido": "Quem pintou as Tentações de Santo Antão e quando?"}):
-            llm = _LLM(parsed)
-            self._read(llm)
-            self.assertEqual(len(llm.calls), 1)
+    def test_it_starts_from_the_last_complete_request(self) -> None:
+        # um seguimento de um seguimento: «e do século XIX?» depois de «e em ouro, apenas» parte de «brincos de ouro»
+        state = _state(("user", "Mostra-me brincos de prata"), ("assistant", "Estes."), ("user", "e em ouro, apenas"),
+                       ("assistant", "Estes."), ("user", "e do século XIX?"))
+        state.last_request = "Mostra-me brincos de ouro"
+        llm = _TwoAnswers({"pedido": "Mostra-me brincos de ouro do século XIX"})
+        asyncio.run(_service(llm)._read_request_with_llm(message="e do século XIX?", state=state, museum_name="MNAA"))
+        self.assertIn("PEDIDO ANTERIOR: Mostra-me brincos de ouro\n", llm.calls[1]["message"].user)
+        state.last_request = ""
+        llm = _TwoAnswers({"pedido": "x"})
+        asyncio.run(_service(llm)._read_request_with_llm(message="e do século XIX?", state=state, museum_name="MNAA"))
+        self.assertIn("PEDIDO ANTERIOR: e em ouro, apenas\n", llm.calls[1]["message"].user)
+
+    def test_a_message_the_second_question_leaves_alone_is_standalone(self) -> None:
+        # a leitura tomava por seguimento 3 de 4 mensagens completas depois de uma conversa («Há esculturas de marfim?»)
+        llm = _TwoAnswers({"pedido": "Quem o pintou e quando?"})
+        self.assertEqual(self._read(llm), {"language": "pt", "follow_up": False, "request": "Quem o pintou e quando?"})
+
+    def test_without_an_answer_from_the_second_question_the_reading_stays(self) -> None:
+        for second in ({"pedido": ""}, ["x"], None):
+            llm = _TwoAnswers(second, reading_request="Quem pintou as Tentações de Santo Antão?")
+            self.assertEqual(self._read(llm)["request"], "Quem pintou as Tentações de Santo Antão?")
+            self.assertTrue(self._read(llm)["follow_up"])
+
+    def test_without_a_previous_request_there_is_no_second_question(self) -> None:
+        llm = _TwoAnswers({"pedido": "x"})
+        state = _state(("assistant", "Olá!"), ("user", "Quem o pintou e quando?"))
+        asyncio.run(_service(llm)._read_request_with_llm(message="Quem o pintou e quando?", state=state, museum_name="MNAA"))
+        self.assertEqual([call.get("step") for call in llm.calls], ["leitura_do_pedido"])
 
     def test_the_rewritten_request_comes_without_what_the_model_puts_around_it(self) -> None:
         bare = ChatService._bare_rewritten_request
@@ -252,12 +286,41 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class TestCompletionChangesOnePart(unittest.TestCase):
-    def test_the_rule_and_its_example_are_in_the_prompt(self) -> None:
-        # «e depois de cristo apenas» ficava como estava e a pesquisa perdia as estátuas de mármore (2026-12-09)
-        from app.prompts.query_planner_prompts import build_request_completion_prompt
+class TestFollowUpPrompt(unittest.TestCase):
+    def test_rules_in_the_system_examples_as_turns_and_the_data_last(self) -> None:
+        from app.prompts.query_planner_prompts import build_follow_up_request_prompt
 
-        prompt = build_request_completion_prompt(history_lines=["Visitante: Mostra-me cómodas"], message="e só as do século XVIII?")
-        self.assertIn("só muda ou junta uma parte do pedido anterior", prompt.system)
-        self.assertIn("«Mostra-me cómodas de pau-santo do século XVIII»", prompt.system)
-        self.assertNotIn("Cristo", prompt.system)
+        prompt = build_follow_up_request_prompt(previous_request="Mostra-me cómodas", shown="mostrou 2 peças: Cómoda; Cómoda",
+                                                message="e do século XVIII?")
+        self.assertIn("muda só isso; o resto fica igual", prompt.system)
+        self.assertIn("copia-a tal como está", prompt.system)
+        self.assertEqual(prompt.user, "PEDIDO ANTERIOR: Mostra-me cómodas\nO GUIA: mostrou 2 peças: Cómoda; Cómoda\n"
+                                      "MENSAGEM NOVA: «e do século XVIII?»")
+        asked, answered = prompt.turns[0]
+        self.assertEqual(asked, "PEDIDO ANTERIOR: Mostra-me jarras do século XVIII\nO GUIA: mostrou 2 peças: Jarra; Jarra (par)\n"
+                                "MENSAGEM NOVA: «e do século XVII?»")
+        self.assertEqual(answered, '{"pedido": "Mostra-me jarras do século XVII"}')
+        # duas mensagens que se percebem sozinhas ficam como vieram
+        self.assertEqual(sum(1 for asked, answered in prompt.turns if f'"{asked.rsplit("«", 1)[1][:-1]}"' in answered), 2)
+        # nenhum exemplo é uma das perguntas de medição
+        from tests.follow_up_cases import ALL
+        examples = {asked.rsplit("«", 1)[1][:-1] for asked, _ in prompt.turns}
+        self.assertFalse(examples & {case[3] for case in ALL})
+        self.assertEqual(build_follow_up_request_prompt(previous_request="a", shown="", message="b").user,
+                         "PEDIDO ANTERIOR: a\nO GUIA: (nada)\nMENSAGEM NOVA: «b»")
+
+
+class TestTurnsGoToTheModel(unittest.TestCase):
+    def test_the_examples_are_sent_as_earlier_turns(self) -> None:
+        from app.prompts.parts import SplitPrompt
+        from app.services.llm_service import LLMService
+
+        service = object.__new__(LLMService)
+        service.settings = Settings(_env_file=None, QUERY_LOG_ENABLED=False, BACKEND_LOG_ENABLED=False)
+        prompt = SplitPrompt(system="regras", user="pergunta", turns=(("p1", "r1"), ("p2", "r2")))
+        payload, *_ = service._build_payload(message=prompt.user, response_format=SimpleNamespace(type="json_object"),
+                                             system_prompt=prompt.system, model_override=None, turns=prompt.turns)
+        self.assertEqual([(m["role"], m["content"]) for m in payload["messages"]], [
+            ("system", "regras"), ("user", "p1"), ("assistant", "r1"), ("user", "p2"), ("assistant", "r2"), ("user", "pergunta")])
+        # como texto (registos, modelos falsos dos testes) leva os exemplos entre as regras e a pergunta
+        self.assertEqual(str(prompt), "regras\n\np1\nr1\n\np2\nr2\n\npergunta")
