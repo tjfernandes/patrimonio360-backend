@@ -9,7 +9,7 @@ com qualquer `python3` (só biblioteca padrão).
 deploy/amalia_logs.sh                  # os últimos 5 pedidos
 deploy/amalia_logs.sh -f               # em direto: cada passo aparece quando acontece
 deploy/amalia_logs.sh -f -l            # em direto, uma linha por pedido quando acaba
-deploy/amalia_logs.sh -l               # índice: hora, rid, duração, estado, rota, pergunta
+deploy/amalia_logs.sh -l               # índice: hora, rid, duração, estado, rota, função, pergunta
 deploy/amalia_logs.sh --rid 2d0636     # um pedido (basta o início do rid do índice)
 deploy/amalia_logs.sh -c -n 1          # o último, com prompts e respostas por extenso
 deploy/amalia_logs.sh -p bosch -n 0    # todos os que falam de «bosch» (pergunta ou resposta)
@@ -31,13 +31,20 @@ desliga); `--cor` força as cores para `| less -R`.
 
 ## O que se vê em cada pedido
 
-- **Cabeçalho**: hora, pergunta, museu, língua, rota (`modo/intenção`), estado,
-  duração, `rid`, conversa e `query_id`.
+- **Cabeçalho**: hora, pergunta, museu, língua, rota (`modo/intenção`), a função
+  que o modelo escolheu, estado, duração, `rid`, conversa e `query_id`.
 - **Passos**, pela ordem em que aconteceram, com o tempo desde o início do pedido:
   - cada chamada ao modelo numa linha — o nome do passo (`leitura do pedido`,
     `reescrita da pesquisa`, `pré-seleção dos cartões`, `rascunho …`,
     `resposta final`, …), o modelo, tokens de entrada→saída, duração e, na
     resposta final, quando chegou a primeira palavra;
+  - a função escolhida e os campos, por extenso
+    (`função: search_artworks · type=escultura · material=marfim · query=…`); por
+    baixo, os campos que a conferência tirou e porquê e, nesse caso ou quando
+    nenhuma função serviu, o que o modelo tinha escrito;
+  - o que os campos filtraram na pesquisa
+    (`filtros da função: tipo Escultura · material «marfim»: 106 peças → 8 resultados`),
+    ou o aviso de que não havia nada com eles e a pesquisa se repetiu sem eles;
   - a decisão do router e a pergunta que seguiu para a pesquisa;
   - o plano da pesquisa (texto para o BM25, texto para o vetor, filtros,
     ordenação) e cada ida ao OpenSearch com duração e número de resultados;
