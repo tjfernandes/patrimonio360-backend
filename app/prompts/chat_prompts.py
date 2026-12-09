@@ -360,10 +360,14 @@ def _card_summary_prompt(*, user_message: str | None, card: str, language: str |
 
     Desde 2026-12-09 as regras, que são fixas, vão na mensagem de sistema, e o pedido do visitante e a ficha
     na do utilizador (antes o pedido ia no meio das regras, na mensagem de sistema). Quem escreve é a Amália:
-    o texto vai tal e qual para o visitante. Medido em 244 cartões (docs/prompts-sistema-e-utilizador.md): a
-    frase diz a coisa pedida em 126 de 138 (antes 125), repete o título em 11 (antes 36) e o serviço manda
-    refazer 33 por dizerem o que a ficha não tem (antes 26). Com o pedido depois da ficha eram 54: o pedido
-    vai antes."""
+    o texto vai tal e qual para o visitante.
+
+    O pedido vai antes da ficha, como contexto («O que o visitante procurava»), e a mensagem acaba com um
+    lembrete («só com o que esta ficha diz»). Com o pedido posto como «PEDIDO DO VISITANTE: «…»» e sem
+    lembrete, que foi como esteve em produção umas horas a 2026-12-09, o modelo respondia ao pedido em vez de
+    descrever a peça («não representa D. Sebastião», «um exemplo de arte namban» num candelabro de Meissen):
+    em 400 cartões de produção o serviço mandava refazer 115 frases, contra 49 com a redação antiga; com o
+    lembrete, 53 (docs/prompts-sistema-e-utilizador.md)."""
     en = _normalize_language(language) == "en"
     if en:
         receives = (
@@ -391,7 +395,10 @@ def _card_summary_prompt(*, user_message: str | None, card: str, language: str |
         )
         user = f"RECORD:\n{card}"
         if user_message:
-            user = f"VISITOR'S REQUEST: «{user_message}»\n\n{user}"
+            user = (
+                f"What the visitor was looking for: «{user_message}»\nThis is one of the objects the visitor will be shown.\n\n"
+                f"{user}\n\nWrite the text for this object's card, using only what this record says."
+            )
         return SplitPrompt(system=system, user=user)
     receives = (
         "Recebes a ficha de uma das peças que vão ser mostradas a um visitante e o pedido que ele fez. "
@@ -419,7 +426,10 @@ def _card_summary_prompt(*, user_message: str | None, card: str, language: str |
     )
     user = f"FICHA:\n{card}"
     if user_message:
-        user = f"PEDIDO DO VISITANTE: «{user_message}»\n\n{user}"
+        user = (
+            f"O que o visitante procurava: «{user_message}»\nEsta é uma das peças que lhe vão ser mostradas.\n\n"
+            f"{user}\n\nEscreve o texto do cartão desta peça, só com o que esta ficha diz."
+        )
     return SplitPrompt(system=system, user=user)
 
 

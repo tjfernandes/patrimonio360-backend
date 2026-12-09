@@ -10,7 +10,7 @@ resultado, ficou como estava e diz-se porquê.
 | Passo | Antes | Agora | Medição |
 |---|---|---|---|
 | Abertura (`rascunho_abertura`) | «És o pré-processador…» e o pedido do visitante no meio das regras, na mensagem de sistema | «És a Amália, a guia virtual de um museu.» e regras fixas no sistema; fichas e, no fim, o pedido, no utilizador | 199 pedidos reais: negam à primeira 2 (antes 9); nenhuma nega no fim (a rede apanha-as) |
-| Frase de cada cartão (`rascunho_frase`) | idem | regras fixas no sistema; pedido e ficha no utilizador (o pedido antes da ficha) | 244 cartões: diz a coisa pedida em 126 de 138 (antes 125); repete o título em 11 (antes 36); refeitas pelo serviço 33 (antes 26) |
+| Frase de cada cartão (`rascunho_frase`) | idem | regras fixas no sistema; no utilizador, o que o visitante procurava, a ficha e um lembrete no fim | 400 cartões de produção: refeitas pelo serviço 53 (antes 49); dizem uma coisa pedida que a ficha tem 315 (antes 310) |
 | Abertura de «o que é / quem foi» | o termo e a pergunta dentro das regras | regras fixas no sistema; fichas, termo e pergunta no utilizador | 26 perguntas com os cartões de produção: sem abertura 2 (antes 2); mediana 31 palavras (antes 37) |
 | Peça implícita (`peca_implicita`) | tudo na mensagem do utilizador | perguntas no sistema; peças do ecrã e mensagem no utilizador | 185 de 192 casos (antes 183) |
 | Só peças do autor (`so_pecas_do_autor`) | o nome do artista dentro da pergunta, no sistema | pergunta fixa no sistema; «Artista: «…»» no utilizador | 73 de 74 e 5 de 5 (igual) |
@@ -47,11 +47,24 @@ biombos japoneses…». As duas que ainda negam («nenhuma delas apresenta colar
 pelo serviço, que pede a abertura sem o pedido (`build_plain_opening_prompt`): a rede fica, e usa-se em 1%
 dos pedidos em vez de 4,5%.
 
-## A frase do cartão: o pedido antes da ficha
+## A frase do cartão: o pedido como contexto e um lembrete no fim
 
-Com o pedido depois da ficha, no fim da mensagem do utilizador, o modelo punha mais vezes na frase o que o
-visitante pediu sem a ficha o dizer: o serviço mandava refazer 54 de 244 (antes 26). Com o pedido antes da
-ficha, 33.
+A primeira forma publicada (2026-12-09, #107) punha na mensagem do utilizador «PEDIDO DO VISITANTE: «…»» e
+depois a ficha. Nos 244 cartões de `scripts/medir_frases_dos_cartoes.py` parecia igual à de antes (33 frases
+refeitas pelo serviço, antes 26), mas em produção, nas 276 perguntas dos testes, o modelo respondia ao pedido
+em vez de descrever a peça: «não representa D. Sebastião» num tecido, «um exemplo de arte namban» num
+candelabro de Meissen. Medido em 400 cartões dessas respostas, com as mesmas fichas e pedidos:
+
+| Redação | Frases que o serviço manda refazer | Dizem uma coisa pedida que a ficha tem |
+|---|---|---|
+| a de antes (o pedido no sistema, «És o pré-processador…») | 49 | 310 |
+| a de antes, com «És a Amália…» | 54 | 306 |
+| regras no sistema; «PEDIDO DO VISITANTE: «…»» e a ficha no utilizador (#107) | 115 | 326 |
+| regras no sistema; «O que o visitante procurava: «…»» e a ficha | 110 | 321 |
+| a anterior, com o lembrete no fim («só com o que esta ficha diz») | 53 | 315 |
+
+Ficou a última. A lição: os 244 cartões do script não chegam para decidir a redação da frase; mede-se também
+com os cartões de pedidos reais.
 
 `scripts/medir_frases_dos_cartoes.py` foi acertado para a forma nova: lia como ficha tudo o que vinha depois
 de «FICHA:».

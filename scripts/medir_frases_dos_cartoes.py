@@ -202,10 +202,10 @@ async def medir(nome, extra, lista, grupo, registo):
                 prompt = str(prompt or "")
                 marca = "FICHA:\n" if "FICHA:\n" in prompt else ("RECORD:\n" if "RECORD:\n" in prompt else None)
                 if marca:
-                    # a ficha é o que vem depois da marca; o pedido do visitante, quando vai, vem antes dela,
-                    # depois das regras (que são fixas e não o trazem)
-                    ficha = prompt.split(marca, 1)[1]
-                    com_pedido = bool(re.search(r"(PEDIDO DO VISITANTE|VISITOR'S REQUEST): «", prompt.split(marca, 1)[0]))
+                    # a ficha é o que vem depois da marca, até ao lembrete do fim; o pedido do visitante, quando
+                    # vai, vem antes dela, depois das regras (que são fixas e não o trazem)
+                    ficha = re.split(r"\n\n(?:Escreve o texto do cartão desta peça|Write the text for this object's card)", prompt.split(marca, 1)[1], 1)[0]
+                    com_pedido = bool(re.search(r"(O que o visitante procurava|What the visitor was looking for): «", prompt.split(marca, 1)[0]))
                     escrito = (feito.parsed_json or {}).get("frase") if isinstance(feito.parsed_json, dict) else None
                     # a mesma ficha duas vezes: a frase foi refeita sem o pedido (dizia o que a ficha não tem)
                     vistos[ficha] = {"com_pedido": com_pedido, "escrito": escrito, "refeita": ficha in vistos,
