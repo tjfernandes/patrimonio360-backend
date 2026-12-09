@@ -100,7 +100,7 @@ _FOLLOW_UP_RULES = (
     "está, sem nada do pedido anterior.\n"
     "2. Se a mensagem nova só muda ou junta uma parte do pedido anterior, parte do PEDIDO ANTERIOR e muda só isso; o resto "
     "fica igual. Uma época, um material, um tipo de peça ou um autor novos ficam no lugar dos que havia; uma condição nova "
-    "(«só as de…», «com…», «na visita») junta-se.\n"
+    "(«só as de…», «com…», «na visita») junta-se. As palavras «só», «apenas», «ou», «sem», «exceto» e «não» ficam no pedido.\n"
     "3. Se a mensagem fala de uma peça que o guia mostrou («a segunda», «essa», «o», «a»), escreve o título dessa peça; se "
     "fala do autor dela («desse autor», «do mesmo pintor»), escreve o nome do autor.\n"
     "4. Se a mensagem pergunta pelas peças mostradas («qual delas», «quais estão na visita»), diz de que peças se fala, com "
@@ -120,6 +120,7 @@ _FOLLOW_UP_EXAMPLES = (
     ("Mostra-me moedas anteriores a 1500", "mostrou 2 peças: Moeda; Moeda", "e posteriores?", "Mostra-me moedas posteriores a 1500"),
     ("Mostra-me o Painel do Infante", "mostrou 1 peça: Painel do Infante (Nuno Gonçalves)", "O que é uma custódia?", "O que é uma custódia?"),
     ("Mostra-me tapetes", "mostrou 2 peças: Tapete; Tapete", "só os persas", "Mostra-me tapetes persas"),
+    ("Mostra-me pratos de estanho", "mostrou 2 peças: Prato; Prato", "e apenas de cobre?", "Mostra-me pratos apenas de cobre"),
     ("Mostra-me o Painel do Infante", "mostrou 1 peça: Painel do Infante (Nuno Gonçalves)", "de que é feito?", "De que é feito o Painel do Infante?"),
     ("Mostra-me o Retrato de Mulher", "mostrou 1 peça: Retrato de Mulher (Columbano Bordalo Pinheiro)", "há mais desse pintor?",
      "Há mais obras de Columbano Bordalo Pinheiro?"),

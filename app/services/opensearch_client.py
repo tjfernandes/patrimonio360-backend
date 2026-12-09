@@ -3468,6 +3468,55 @@ class OpenSearchGateway:
             {"multi_match": {"query": text, "fields": fields, "operator": "and"}}
         )
 
+    def _artifact_ids_where_sync(self, *, museum_id: str, clause: dict[str, Any] | None, size: int) -> list[str]:
+        client = self._ensure_client()
+        filters: list[dict[str, Any]] = [{"term": {"museum_id": museum_id}}]
+        if clause:
+            filters.append(clause)
+        response = client.search(
+            index=self.settings.OPENSEARCH_INDEX_ARTIFACT,
+            body={"size": size, "_source": False, "query": {"bool": {"filter": filters}}},
+        )
+        return [str(hit["_id"]) for hit in (response.get("hits") or {}).get("hits") or []]
+
+    async def artifact_ids_where(self, *, museum_id: str, clause: dict[str, Any] | None, size: int = 10000) -> list[str]:
+        """As peças do museu que cumprem esta condição do índice (None: todas). Para as ligações do pedido
+        (app/services/request_logic.py): os anos, os autores, os textos de um campo."""
+        return await self._to_thread_logged(
+            "opensearch.artifact_ids_where",
+            self._artifact_ids_where_sync,
+            log_fields={"museum_id": museum_id, "kind": next(iter(clause), "todas") if clause else "todas"},
+            result_size=len,
+            museum_id=museum_id,
+            clause=clause,
+            size=size,
+        )
+
+    def _artifact_ids_with_title_start_sync(self, *, museum_id: str, starts: list[str], size: int) -> list[str]:
+        """As peças cujo título começa por um destes textos (sem acentos, em minúsculas, como o title.keyword)."""
+        client = self._ensure_client()
+        response = client.search(
+            index=self.settings.OPENSEARCH_INDEX_ARTIFACT,
+            body={"size": size, "_source": False, "query": {"bool": {"filter": [
+                {"term": {"museum_id": museum_id}},
+                {"bool": {"should": [{"prefix": {"title.keyword": start}} for start in starts], "minimum_should_match": 1}},
+            ]}}},
+        )
+        return [str(hit["_id"]) for hit in (response.get("hits") or {}).get("hits") or []]
+
+    async def artifact_ids_with_title_start(self, *, museum_id: str, starts: list[str], size: int = 10000) -> list[str]:
+        if not starts:
+            return []
+        return await self._to_thread_logged(
+            "opensearch.artifact_ids_with_title_start",
+            self._artifact_ids_with_title_start_sync,
+            log_fields={"museum_id": museum_id, "starts": len(starts)},
+            result_size=len,
+            museum_id=museum_id,
+            starts=starts,
+            size=size,
+        )
+
     async def artifact_ids_with_text(self, *, museum_id: str, text: str, fields: list[str], size: int = 5000) -> list[str]:
         return await self._to_thread_logged(
             "opensearch.artifact_ids_with_text",

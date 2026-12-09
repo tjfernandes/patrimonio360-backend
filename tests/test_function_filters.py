@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 from app.schemas.chat import ChatMessageResponse, ResponseFormatObject
 from app.services import enriched_fields, function_calls
+from app.services.chat_service import ChatService
 from app.services.author_cards import author_named, build_author_directory
 from app.services.function_calls import FunctionCall
 from tests.test_author_before_answer import _Flow, _Pre
@@ -74,10 +75,11 @@ class _Gateway(_ListingGateway, _AuthorGateway):
         self.texts, self.fail, self.text_calls, self.inventory_docs = texts or {}, fail, [], []
 
     async def enriched_vocabulary(self, *, museum_id, fields):
-        return {field: (["marfim", "prata", "prata dourada"] if field == "enr_materiais" else []) for field in fields}
+        vocabulary = {"enr_materiais": ["marfim", "prata", "prata dourada"], "enr_tipo": ["brincos", "cruz", "pintura"]}
+        return {field: vocabulary.get(field, []) for field in fields}
 
     async def enriched_artifact_ids(self, *, museum_id, clauses):
-        values = clauses[0]["enr_materiais"]
+        (field, values), = clauses[0].items()
         return [f"enr-{value}" for value in values]
 
     async def artifact_ids_with_text(self, *, museum_id, text, fields, size=5000):
@@ -105,14 +107,15 @@ class _Model:
 
 
 class TestFunctionScope(_Base):
-    def _scope(self, call: FunctionCall | None, message: str, *, model: _Model | None = None, gateway: _Gateway | None = None):
+    def _scope(self, call: FunctionCall | None, message: str, *, model: _Model | None = None, gateway: _Gateway | None = None,
+               said: str | None = None):
         service = self._service(self._settings())
         service.preprocess_llm_service = self.model = model or _Model()
         service.opensearch_gateway = self.gateway = gateway or _Gateway()
-        return asyncio.run(service._function_scope(call, message=message, museum_slug="mnaa", museum_id="mnaa"))
+        return asyncio.run(service._function_scope(call, message=message, museum_slug="mnaa", museum_id="mnaa", said=said))
 
     def test_no_function_no_filters(self) -> None:
-        empty = {"ids": None, "author": None, "author_only": False, "inventory_number": None, "term": None, "read_as": {}}
+        empty = {"ids": None, "author": None, "author_only": False, "inventory_number": None, "term": None, "read_as": {}, "only": False}
         self.assertEqual(self._scope(None, "olá"), empty)
         self.assertEqual(self._scope(FunctionCall(function_calls.SEARCH, {"query": "barcos"}), "barcos"), empty)
         self.assertEqual(self._scope(FunctionCall(function_calls.ROUTE, {"theme": "azulejos"}), "percurso de azulejos"), empty)
@@ -207,6 +210,211 @@ class _Chooser:
         raise RuntimeError("modelo em baixo")
 
 
+def _piece(id, title, category, *, material="", technique="", center="", years=(None, None), creators=(), **enr):
+    return {"artifact_id": id, "title": title, "category": category, "support_or_material": material, "technique": technique,
+            "production_center": center, "start_year": years[0], "end_year": years[1], "creator_ids": list(creators),
+            "enr": {f"enr_{key}": values for key, values in enr.items()}}
+
+
+# um museu pequeno: as fichas, os campos enriquecidos (que nem sempre as acompanham) e os autores do ROWS
+PIECES = [
+    _piece("b1", "Par de brincos", "Ourivesaria", material="Ouro fundido e cinzelado", center="Portugal", years=(1760, 1780),
+           tipo=["brincos"], materiais=["ouro"], origem_pais=["Portugal"]),
+    _piece("b2", "Brincos", "Ourivesaria", material="Prata fundida; gemas lapidadas", years=(1725, 1775),
+           tipo=["brincos"], materiais=["prata", "gemas"]),
+    _piece("b3", "Par de brincos", "Ourivesaria", material="Prata e ouro fundidos", center="Portugal", years=(1825, 1850),
+           materiais=["prata", "ouro"]),
+    _piece("k1", "Colar", "Ourivesaria", material="Ouro", center="Lisboa", years=(1801, 1850), tipo=["colar"]),
+    _piece("c1", "Cruz processional", "Ourivesaria", material="Prata dourada", years=(1501, 1550), tipo=["cruz"], materiais=["prata dourada"]),
+    _piece("c2", "Cruz", "Ourivesaria", material="Ouro; esmalte", years=(1214, 1214), tipo=["cruz"], materiais=["ouro", "esmalte"]),
+    _piece("c3", "Cruz de altar", "Ourivesaria", material="Prata; cobre", years=(1601, 1700), tipo=["cruz"]),
+    _piece("p1", "Adoração dos Magos", "Pintura", technique="Pintura a óleo", years=(1501, 1525), creators=["a:lopes"],
+           tecnicas=["pintura a óleo"]),
+    _piece("p2", "Retrato do rei", "Pintura", technique="Pintura a óleo", years=(1790, 1800), creators=["a:sequeira-1"]),
+    _piece("p3", "Paisagem", "Pintura", technique="Pintura a óleo", years=(1880, 1890), creators=["a:porto"]),
+    _piece("p4", "Santo António", "Pintura", technique="Pintura a têmpera", center="Sevilha", years=(1601, 1650), origem_pais=["Espanha"]),
+    _piece("e1", "Santa Ana", "Escultura", material="Madeira policromada", center="Goa", years=(1601, 1700),
+           materiais=["madeira"], origem_pais=["Índia"]),
+    _piece("e2", "Virgem", "Escultura", material="Calcário", center="Coimbra", years=(1350, 1400), materiais=["pedra"],
+           origem_pais=["Portugal"]),
+    _piece("e3", "São Miguel", "Escultura", material="Madeira", center="Lisboa", years=(1650, 1700), materiais=["madeira"]),
+    _piece("e4", "Busto", "Escultura", material="Mármore", center="Roma", years=(1750, 1800), origem_pais=["Itália"]),
+    # fichas que não dizem o material, a origem nem as datas
+    _piece("e5", "Cristo", "Escultura", technique="Baixo relevo. Vestígios de policromia."),
+    _piece("p5", "Natureza-morta", "Pintura", technique="Pintura a óleo"),
+]
+
+
+class _Index(_Gateway):
+    """O índice do museu pequeno: cada pesquisa de peças (as das ligações do pedido) lê as fichas."""
+
+    TEXT_FIELDS = {"support_or_material.text": ("support_or_material",), "technique.text": ("technique",),
+                   "production_center.text": ("production_center",), "title": ("title",),
+                   "search_text": ("title", "support_or_material", "technique", "production_center")}
+
+    def __init__(self, pieces=PIECES) -> None:
+        super().__init__()
+        self.pieces = {piece["artifact_id"]: piece for piece in pieces}
+        self.clauses: list = []
+
+    @staticmethod
+    def _has(piece, words: str, fields) -> bool:
+        from app.services.request_logic import fold
+        said = f" {fold(words)} "
+        return any(said in f" {fold(piece[name])} " for field in fields for name in _Index.TEXT_FIELDS[field])
+
+    def _matches(self, piece, clause) -> bool:
+        (kind, body), = clause.items()
+        if kind == "term":
+            (field, value), = body.items()
+            return piece.get(field) == value
+        if kind == "terms":
+            (field, values), = body.items()
+            return bool(set(piece.get(field) or []) & set(values))
+        if kind == "range":
+            (field, bounds), = body.items()
+            value = piece.get(field)
+            return value is not None and value >= bounds.get("gte", value) and value <= bounds.get("lte", value)
+        if kind == "exists":
+            return bool(piece.get(body["field"]))
+        if kind == "multi_match":
+            return self._has(piece, body["query"], body["fields"])
+        if kind == "bool":
+            return (all(self._matches(piece, c) for c in body.get("filter", []) + body.get("must", []))
+                    and not any(self._matches(piece, c) for c in body.get("must_not", []))
+                    and (not body.get("should") or any(self._matches(piece, c) for c in body["should"])))
+        raise AssertionError(f"condição que o índice de teste não conhece: {clause}")
+
+    async def artifact_ids_where(self, *, museum_id, clause, size=10000):
+        self.clauses.append(clause)
+        return [i for i, piece in self.pieces.items() if clause is None or self._matches(piece, clause)]
+
+    async def enriched_vocabulary(self, *, museum_id, fields):
+        return {field: sorted({v for piece in self.pieces.values() for v in piece["enr"].get(field, [])}) for field in fields}
+
+    async def enriched_artifact_ids(self, *, museum_id, clauses):
+        return [i for i, piece in self.pieces.items()
+                if all(set(piece["enr"].get(field, [])) & set(values) for clause in clauses for field, values in clause.items())]
+
+    async def artifact_ids_with_text(self, *, museum_id, text, fields, size=5000):
+        return [i for i, piece in self.pieces.items() if self._has(piece, text, fields)]
+
+    async def artifact_ids_with_title_start(self, *, museum_id, starts, size=10000):
+        from app.services.request_logic import fold
+        return [i for i, piece in self.pieces.items() if any(f"{fold(piece['title'])} ".startswith(f"{fold(start)} ") for start in starts)]
+
+    async def fetch_artifacts_by_ids(self, *, artifact_ids, **_kwargs):
+        return [dict(self.pieces[i]) for i in artifact_ids if i in self.pieces]
+
+
+class TestLogic(TestFunctionScope):
+    """«e», «ou», «só/apenas» e «sem/exceto/que não sejam» em todos os campos (docs/e-ou-so-sem.md): as peças que o
+    pedido quer, conferidas no museu pequeno. «e apenas de prata» depois de cruzes de ouro mostrava a cruz de ouro de
+    1214 (2026-12-09)."""
+
+    def _ids(self, message: str, **args) -> set[str] | None:
+        return self._scope(FunctionCall(function_calls.SEARCH, args), message, gateway=_Index())["ids"]
+
+    def test_or_in_every_field(self) -> None:
+        self.assertEqual(self._ids("Mostra-me brincos de ouro ou prata", material="ouro", query="brincos"), {"b1", "b2", "b3"})
+        self.assertEqual(self._ids("Mostra-me cruzes de ouro ou de prata dourada", query="cruzes"), {"c1", "c2"})
+        self.assertEqual(self._ids("esculturas portuguesas ou indianas", type="escultura"), {"e1", "e2", "e3"})
+        self.assertEqual(self._ids("pinturas do século XVI ou XVII", type="pintura"), {"p1", "p4"})
+        self.assertEqual(self._ids("Mostra-me pinturas ou esculturas do século XVIII", type="pintura"), {"p2", "e4"})
+
+    def test_and_in_materials_wants_both_when_there_are(self) -> None:
+        self.assertEqual(self._ids("Mostra-me brincos de ouro e prata", query="brincos"), {"b3"})
+        # nenhuma cruz tem ouro e prata dourada: as de um e as do outro
+        self.assertEqual(self._ids("cruzes de ouro e prata dourada", query="cruzes"), {"c1", "c2"})
+
+    def test_and_between_types_is_both_kinds(self) -> None:
+        self.assertEqual(self._ids("Mostra-me brincos e colares de ouro", query="brincos colares"), {"b1", "b3", "k1"})
+
+    def test_without(self) -> None:
+        # «sem» só conta com as fichas que dizem o campo: o Cristo (e5) não diz o material nem a origem, e a
+        # natureza-morta (p5) não tem datas; não passam por «não é de madeira», «não é portuguesa», «não é do XVI»
+        self.assertEqual(self._ids("esculturas que não sejam de madeira", type="escultura", material="madeira"), {"e2", "e4"})
+        self.assertEqual(self._ids("Há esculturas que não sejam portuguesas?", type="escultura"), {"e1", "e4"})
+        self.assertEqual(self._ids("pinturas que não sejam do século XVI", type="pintura"), {"p2", "p3", "p4"})
+        self.assertEqual(self._ids("brincos sem pedras", query="brincos"), {"b1", "b3"})
+
+    def test_only(self) -> None:
+        # a prata sem outro metal: c3 também é de cobre; a prata dourada é prata
+        self.assertEqual(self._ids("Encontra cruzes apenas de prata", material="prata", query="cruzes"), {"c1"})
+        # «só portuguesas»: nenhuma outra origem; Lisboa e Coimbra são Portugal
+        self.assertEqual(self._ids("Mostra-me só esculturas portuguesas", type="escultura"), {"e2", "e3"})
+        # as datas cabem inteiras no século
+        self.assertEqual(self._ids("peças só do século XVII", query="peças"), {"c3", "e1", "e3", "p4"})
+        # só brincos: sem as peças parecidas
+        scope = self._scope(FunctionCall(function_calls.SEARCH, {"query": "brincos"}), "Mostra-me só brincos", gateway=_Index())
+        self.assertEqual((scope["ids"], scope["only"]), ({"b1", "b2", "b3"}, True))
+
+    def test_the_follow_up_message_wins_over_the_completed_request(self) -> None:
+        # o modelo completou «e apenas de prata» como «Encontra cruzes de prata»: o «apenas» do visitante conta
+        call = FunctionCall(function_calls.SEARCH, {"material": "prata", "query": "cruzes"})
+        scope = self._scope(call, "Encontra cruzes de prata", said="e apenas de prata", gateway=_Index())
+        self.assertEqual(scope["ids"], {"c1"})
+
+    def test_without_a_function_only_without_and_only_filter(self) -> None:
+        # o modelo escreveu uma função que não existe para «Há esculturas que não sejam portuguesas?»
+        self.assertEqual(self._scope(None, "Há esculturas que não sejam portuguesas?", gateway=_Index())["ids"], {"e1", "e4"})
+        self.assertEqual(self._scope(None, "Mostra-me só brincos", gateway=_Index())["ids"], {"b1", "b2", "b3"})
+        # «ou» e «e» sem função não filtram: podem ser uma pergunta sobre as duas coisas
+        self.assertIsNone(self._scope(None, "Qual a diferença entre pintura a óleo e têmpera?", gateway=_Index())["ids"])
+        self.assertIsNone(self._scope(None, "brincos de ouro ou prata", gateway=_Index())["ids"])
+
+    def test_only_nothing_found_is_the_answer(self) -> None:
+        scope = self._scope(FunctionCall(function_calls.SEARCH, {"query": "brincos"}), "brincos só de ouro do século XIX", gateway=_Index())
+        self.assertEqual((scope["ids"], scope["only"]), (set(), True))
+
+    def test_authors_joined(self) -> None:
+        call = FunctionCall(function_calls.SEARCH, {"author": "Gregório Lopes e Sequeira", "query": "obras"})
+        scope = self._scope(call, "obras de Gregório Lopes e de Sequeira", gateway=_Index())
+        self.assertEqual(scope["ids"], {"p1", "p2"})
+        self.assertIsNone(scope["author"])   # os dois já estão nas peças
+        call = FunctionCall(function_calls.SEARCH, {"author": "Silva Porto", "type": "pintura"})
+        scope = self._scope(call, "pinturas que não sejam de Silva Porto", gateway=_Index())
+        self.assertEqual(scope["ids"], {"p1", "p2", "p4", "p5"})   # sem autor na ficha também não é dele
+
+    def test_one_author_stays_with_the_author_step(self) -> None:
+        call = FunctionCall(function_calls.SEARCH, {"author": "Gregório Lopes", "query": "obras"})
+        scope = self._scope(call, "Mostra-me só as obras de Gregório Lopes", gateway=_Index())
+        self.assertEqual((scope["ids"], scope["author"].name, scope["author_only"]), (None, "Gregório Lopes", True))
+
+    def test_nothing_to_join_changes_nothing(self) -> None:
+        self.assertIsNone(self._ids("Mostra-me cruzes de prata", query="cruzes"))
+        # o material da função filtra como sempre; a pergunta com «não» não tira nada
+        scope = self._scope(FunctionCall(function_calls.SEARCH, {"material": "ouro", "query": "brincos"}), "Não tens brincos de ouro?",
+                            gateway=_Index())
+        self.assertEqual((scope["ids"], scope["only"], "logic" in scope["read_as"]), ({"b1", "b3", "k1", "c2"}, False, False))
+
+    def test_origin_the_records_do_not_say_does_not_filter(self) -> None:
+        # das 4 pinturas, só uma diz a origem: «pinturas portuguesas ou espanholas» fica com a pesquisa por palavras
+        scope = self._scope(FunctionCall(function_calls.SEARCH, {"type": "pintura"}), "pinturas portuguesas ou espanholas", gateway=_Index())
+        self.assertIsNone(scope["ids"])
+        self.assertEqual(scope["read_as"]["origin_unknown"], {"pieces": 5, "with_origin": 1})
+
+    def test_the_log_and_the_search(self) -> None:
+        scope = self._scope(FunctionCall(function_calls.SEARCH, {"type": "pintura"}), "pinturas do século XVI ou XVII", gateway=_Index())
+        self.assertEqual(ChatService._function_filter_parts("Pintura", scope["read_as"])[-1],
+                         "ligações «tipo: pintura · epoca: 1501:1600 ou 1601:1700»: 2 peças")
+        # o tipo e as datas já estão nas peças: a categoria e os anos da pesquisa não filtram outra vez
+        self.assertEqual((scope["drop_category"], scope["dates_in_ids"]), (True, True))
+        # a origem que as fichas não dizem também se escreve
+        scope = self._scope(FunctionCall(function_calls.SEARCH, {"type": "pintura"}), "pinturas portuguesas ou espanholas", gateway=_Index())
+        self.assertEqual(ChatService._function_filter_parts("Pintura", scope["read_as"])[-1],
+                         "origem: só 1 de 5 peças a dizem nas fichas, não filtra")
+
+    def test_a_failure_leaves_the_rest(self) -> None:
+        class Broken(_Index):
+            async def artifact_ids_where(self, **_kwargs):
+                raise RuntimeError("OpenSearch em baixo")
+        call = FunctionCall(function_calls.SEARCH, {"author": "Gregório Lopes"})
+        scope = self._scope(call, "obras do século XVI ou XVII de Gregório Lopes", gateway=Broken())
+        self.assertEqual(scope["author"].name, "Gregório Lopes")
+        self.assertNotIn("logic", scope["read_as"])
+
+
 class TestInTheSearch(_Base):
     def _search(self, text: str, message: str, *, gateway: _Gateway | None = None, found=lambda call: 5):
         """As idas à pesquisa com o que a função trouxe: [{"filters", "only_ids", "inventory_number"}]."""
@@ -236,6 +444,12 @@ class TestInTheSearch(_Base):
         call = function_call_text("search_artworks", type="escultura", material="marfim", query="esculturas em marfim")
         seen = self._search(call, "esculturas em marfim", found=lambda call: 0 if call["only_ids"] else 3)
         self.assertEqual(seen[1:], [{"filters": {}, "only_ids": None, "inventory_number": None}])
+
+    def test_with_a_connective_nothing_found_is_the_answer(self) -> None:
+        # com as ligações a pesquisa não volta a correr sem os filtros: as peças parecidas não enchem os cartões
+        call = function_call_text("search_artworks", type="escultura", query="esculturas de ouro ou de prata")
+        seen = self._search(call, "esculturas de ouro ou de prata", found=lambda call: 0 if call["only_ids"] is not None else 3, gateway=_Index())
+        self.assertEqual(seen, [{"filters": {}, "only_ids": set(), "inventory_number": None}])
 
     def test_the_author_goes_in_the_filters(self) -> None:
         seen = self._search(function_call_text("search_artworks", author="Gregório Lopes", query="obras"), "Mostra-me obras de Gregório Lopes")

@@ -324,3 +324,23 @@ class TestTurnsGoToTheModel(unittest.TestCase):
             ("system", "regras"), ("user", "p1"), ("assistant", "r1"), ("user", "p2"), ("assistant", "r2"), ("user", "pergunta")])
         # como texto (registos, modelos falsos dos testes) leva os exemplos entre as regras e a pergunta
         self.assertEqual(str(prompt), "regras\n\np1\nr1\n\np2\nr2\n\npergunta")
+
+
+class TestReplyLanguage(unittest.TestCase):
+    """A língua da leitura só substitui a da interface quando a mensagem não tem palavras só da da interface:
+    «Encontra cruzes de ouro» foi lido como inglês e a resposta saiu em inglês (2026-12-09)."""
+
+    def test_a_portuguese_message_keeps_portuguese(self) -> None:
+        for message in ("Encontra cruzes de ouro", "Mostra-me o Painel do Infante", "e apenas de prata", "Quem pintou isto?"):
+            with self.subTest(message=message):
+                self.assertTrue(ChatService._written_in(message, "pt", rather_than="en"))
+
+    def test_english_or_unclear_messages_follow_the_reading(self) -> None:
+        for message in ("Who painted it?", "And who made it?", "Hello", "Bosch", "Paintings by Bosch", "Quem fez the Last Supper?"):
+            with self.subTest(message=message):
+                self.assertFalse(ChatService._written_in(message, "pt", rather_than="en"))
+        self.assertTrue(ChatService._written_in("Show me the gold crosses", "en", rather_than="pt"))
+
+    def test_no_english_case_is_held_in_portuguese(self) -> None:
+        held = [case[1] for case in CASES if case[5] == "en" and ChatService._written_in(case[1], "pt", rather_than="en")]
+        self.assertEqual(held, [])
