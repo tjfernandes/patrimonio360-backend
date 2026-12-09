@@ -463,27 +463,29 @@ class TestPointAndAsk(_Base):
         self.assertEqual(self._stages(events), ["decided"])
         self.assertEqual(service.query_logger.events[-1]["status"], "error")
 
-    def test_verifier_confirms_a_runner_up(self) -> None:
-        # sem boosts: 1874 Pint 0,84 ≥ limiar 0,8 seria a escolhida; o VLM diz que é a 2.ª (14 Pint, cos 0,76 ≥ 0,75)
+    def test_verifier_chooses_a_runner_up_without_certainty(self) -> None:
+        # sem boosts: 1874 Pint 0,84 ≥ limiar 0,8 seria a escolhida; o VLM escolhe a 2.ª (14 Pint, cos 0,68)
         from app.services.point_verify import VerifyResult
 
-        hits = [self.HITS[0], dict(self.HITS[1], score=0.88), self.HITS[2]]
-        service = self._service(hits, verify_result=VerifyResult("ok", 1, 0.95, "mesma moldura e cena", 700.0))
+        service = self._service(self.HITS, llm_text="Não tenho a certeza, mas parece ser a Fuga para o Egipto.",
+                                verify_result=VerifyResult("ok", 1, 0.03, "mesma moldura e cena", 700.0, (0.001, 0.03, 0.0)))
         response, events = self._ask(service)
         self.assertEqual(service.point_ask_service.verify_calls, [["1874 Pint", "14 Pint", "9 Pint"]])
         decided = next(e["payload"] for e in events if e["type"] == "point" and e["payload"]["stage"] == "decided")
-        self.assertEqual((decided["chosen"]["artifact_id"], decided["confidence"]), ("raiz:14", "verified"))
-        self.assertEqual(decided["verify"]["status"], "ok")
+        # decide só o VLM, e a peça vai sempre sem certeza
+        self.assertEqual((decided["chosen"]["artifact_id"], decided["confidence"]), ("raiz:14", "low"))
+        self.assertEqual((decided["verify"]["status"], decided["verify"]["yes"]), ("ok", [0.001, 0.03, 0.0]))
         self.assertEqual([c["inventory_number"] for c in decided["candidates"]], ["14 Pint", "1874 Pint", "9 Pint"])
         self.assertEqual(response.artifact_results[0].inventory_number, "14 Pint")
-        self.assertNotIn("não é segura", service.llm_service.prompts[0])   # confirmada: sem «parece ser»
+        self.assertIn("a identificação não é segura", service.llm_service.prompts[0])
+        self.assertEqual(response.reply, "Não tenho a certeza, mas parece ser a Fuga para o Egipto.")
         self.assertEqual(service.query_logger.events[-1]["point"]["verify"]["match"], 1)
         self.assertIn("verify", service.query_logger.events[-1]["point"]["timings_ms"])
 
     def test_verifier_says_none_keeps_the_similar_ones(self) -> None:
         from app.services.point_verify import VerifyResult
 
-        service = self._service(self.HITS, verify_result=VerifyResult("ok", None, 0.9, "peças diferentes", 650.0))
+        service = self._service(self.HITS, verify_result=VerifyResult("ok", None, 0.0, "peças diferentes", 650.0))
         response, events = self._ask(service)
         self.assertTrue(response.reply.startswith("Não encontro esta peça no acervo. As mais parecidas"))
         self.assertEqual([a.inventory_number for a in response.artifact_results], ["1874 Pint", "14 Pint", "9 Pint"])
@@ -492,50 +494,20 @@ class TestPointAndAsk(_Base):
         self.assertFalse(any(e["type"] == "token" for e in events))
         self.assertEqual(len(service.llm_service.prompts), 0)
 
-    def test_verifier_says_none_but_first_is_very_close(self) -> None:
-        # o VLM rejeita as três (ângulo, reflexos…), mas 1874 Pint tem cos 0,86 ≥ 0,85: «parece ser…»
+    def test_the_cosine_does_not_count_when_the_verifier_answers(self) -> None:
         from app.services.point_verify import VerifyResult
 
+        # a 1.ª com cos 0,86, acima do limiar, mas o VLM não lhe dá hipótese: «não encontro»
         hits = [dict(self.HITS[0], score=0.93)] + self.HITS[1:]
-        service = self._service(hits, llm_text="Não tenho a certeza, mas parece ser a Fuga para o Egipto.",
-                                verify_result=VerifyResult("ok", None, 0.9, "peças diferentes", 650.0))
-        response, events = self._ask(service)
-        decided = next(e["payload"] for e in events if e["type"] == "point" and e["payload"]["stage"] == "decided")
-        self.assertEqual((decided["chosen"]["artifact_id"], decided["confidence"]), ("raiz:1874", "low"))
-        self.assertTrue(decided["verify"]["fallback"])
-        self.assertEqual(response.reply, "Não tenho a certeza, mas parece ser a Fuga para o Egipto.")
-        self.assertIn("a identificação não é segura (correspondência de 86 %", service.llm_service.prompts[0])
-        self.assertEqual([a.inventory_number for a in response.artifact_results], ["1874 Pint", "14 Pint", "9 Pint"])
-        self.assertTrue(service.query_logger.events[-1]["point"]["verify"]["fallback"])
-        # o «sim» do VLM numa candidata abaixo de POINT_VERIFY_MIN_SCORE (14 Pint, cos 0,68 < 0,75) não vale; fica a 1.ª
-        service = self._service(hits, verify_result=VerifyResult("ok", 1, 0.9, "mesma cena", 650.0))
-        response, _ = self._ask(service)
-        self.assertEqual((response.point["chosen"]["artifact_id"], response.point["confidence"]), ("raiz:1874", "low"))
-        self.assertTrue(response.point["verify"]["rejected_by_score"])
-        # desligado (0): volta o «não encontro»
-        service = self._service(hits, verify_result=VerifyResult("ok", None, 0.9, "peças diferentes", 650.0))
-        service.settings.POINT_VERIFY_FALLBACK_SCORE = 0.0
+        service = self._service(hits, verify_result=VerifyResult("ok", None, 0.0, "peças diferentes", 650.0))
         response, _ = self._ask(service)
         self.assertTrue(response.reply.startswith("Não encontro esta peça no acervo"))
-
-    def test_verifier_choice_below_score_gate_is_rejected(self) -> None:
-        from app.services.point_verify import VerifyResult
-
-        hits = [dict(h, score=0.70) for h in self.HITS]   # cos 0,40 para todas
-        service = self._service(hits, verify_result=VerifyResult("ok", 2, 0.9, "mesma cor", 600.0))
+        # todas com cos 0,40, abaixo de tudo, e o VLM escolhe a 3.ª: é essa, sem certeza
+        hits = [dict(h, score=0.70) for h in self.HITS]
+        service = self._service(hits, llm_text="Não tenho a certeza, mas parece ser uma paisagem.",
+                                verify_result=VerifyResult("ok", 2, 0.4, "mesma cor", 600.0))
         response, _ = self._ask(service)
-        # 9 Pint tem hotspot noutro panorama, não neste, e 0,40 < POINT_VERIFY_MIN_SCORE: a escolha não vale
-        self.assertIsNone(response.point["chosen"])
-        self.assertTrue(response.point["verify"]["rejected_by_score"])
-        self.assertTrue(response.reply.startswith("Não encontro esta peça no acervo"))
-
-    def test_verifier_choice_with_hotspot_in_panorama_passes_the_gate(self) -> None:
-        from app.services.point_verify import VerifyResult
-
-        hits = [dict(h, score=0.70) for h in self.HITS]   # cos 0,40; 1874 Pint tem hotspot neste panorama
-        service = self._service(hits, llm_text="É a Fuga para o Egipto.", verify_result=VerifyResult("ok", 0, 0.9, "mesma cena", 600.0))
-        response, _ = self._ask(service)
-        self.assertEqual((response.point["chosen"]["artifact_id"], response.point["confidence"]), ("raiz:1874", "verified"))
+        self.assertEqual((response.point["chosen"]["artifact_id"], response.point["confidence"]), ("raiz:9", "low"))
 
     def test_verifier_unavailable_falls_back_to_the_scores(self) -> None:
         from app.services.point_verify import VerifyResult
@@ -548,8 +520,10 @@ class TestPointAndAsk(_Base):
     def test_verifier_is_skipped_on_hotspot_match(self) -> None:
         from app.services.point_verify import VerifyResult
 
-        service = self._service(self.HITS, verify_result=VerifyResult("ok", None, 0.9, "x", 1.0))
-        self._ask(service, hotspot_overlay_id=FUGA_OVERLAY)
+        service = self._service(self.HITS, verify_result=VerifyResult("ok", None, 0.0, "x", 1.0))
+        response, _ = self._ask(service, hotspot_overlay_id=FUGA_OVERLAY)
+        # o toque num hotspot é o único com certeza
+        self.assertEqual(response.point["confidence"], "high")
         self.assertEqual(service.point_ask_service.verify_calls, [])
 
     def test_crop_and_cutout_stay_available_for_the_caption(self) -> None:

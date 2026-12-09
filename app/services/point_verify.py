@@ -6,8 +6,12 @@ distingue duas casacas gémeas nem percebe que um painel pintado na parede não
 é um leque. Dado o recorte e a fotografia de cada candidata, o modelo de
 visão (vLLM na :8005) diz, candidata a candidata, se é exatamente a mesma
 peça. Medido offline em 10 panoramas com o Qwen3-VL-8B (2026-10-28): a
-cobertura das peças com hotspot passou de 1/67 para 31/72; as escolhas erradas
-eram decoração do edifício com cosseno < 0,6, daí o travão POINT_VERIFY_MIN_SCORE.
+cobertura das peças com hotspot passou de 1/67 para 31/72.
+
+Desde 2026-12-09 decide só o modelo, sem o cosseno da pesquisa: de cada
+resposta conta a probabilidade que ele dá ao «sim» (logprobs), e a primeira
+candidata com P(sim) ≥ POINT_VERIFY_MIN_YES é a peça, apresentada sempre sem
+certeza («parece ser…»). Ver docs/amalia-vl-e-salvaguardas.md.
 
 Sem resposta do VLM (desligado, lento, erro) o fluxo segue como antes.
 
@@ -24,6 +28,7 @@ import asyncio
 import base64
 import json
 import logging
+import math
 import re
 import socket
 import time
@@ -58,8 +63,12 @@ PROMPT_SIDE = (
     "kind with a different shape, motif or decoration, \"no\".\n"
     'Answer with JSON only: {"left": "...", "right": "...", "same_object": "no" or "yes"}'
 )
-# o modelo não dá a sua confiança: um «sim» lido do JSON vale isto (acima de POINT_VERIFY_MIN_CONFIDENCE)
+# o que parse_pair dá a uma resposta lida (sem logprobs, um «sim» vale P(sim) = 1)
 SIDE_CONFIDENCE = 0.9
+# P(sim) mínima para a candidata contar (2026-12-09, 135 toques reais): o AMALIA-VL descreve as duas
+# peças como iguais e responde «no» porque as fotografias são diferentes, mas nas peças certas ainda dá
+# alguma probabilidade ao «yes» e nas outras praticamente nenhuma
+MIN_YES = 0.005
 
 PROMPT_PT = (
     "A primeira imagem é um recorte de uma peça fotografada numa sala de museu (pode estar atrás de vidro, de lado, "
@@ -78,10 +87,11 @@ class VerifyResult:
     confidence: float
     reason: str
     elapsed_ms: float
+    yes: tuple[float, ...] = ()  # P(sim) de cada candidata, pela ordem em que foram vistas
 
     def payload(self) -> dict[str, Any]:
-        return {"status": self.status, "match": self.match, "confidence": round(self.confidence, 2),
-                "reason": self.reason[:80], "elapsed_ms": round(self.elapsed_ms, 1)}
+        return {"status": self.status, "match": self.match, "confidence": round(self.confidence, 4),
+                "reason": self.reason[:80], "elapsed_ms": round(self.elapsed_ms, 1), "yes": [round(p, 4) for p in self.yes]}
 
 
 def resolve_image_path(root: Path | None, image_name: str | None) -> Path | None:
@@ -181,6 +191,22 @@ def parse_pair(text: str) -> tuple[bool, float, str]:
     return False, 0.0, reason
 
 
+def yes_probability(tokens: Any) -> float | None:
+    """P(sim) / (P(sim) + P(não)) no passo em que o modelo escreveu a resposta: o último
+    «yes»/«no» gerado, com as alternativas desse passo (top_logprobs). None sem logprobs."""
+    for token in reversed(list(tokens or [])):
+        if str(getattr(token, "token", "")).strip().strip('"').lower() not in ("yes", "no"):
+            continue
+        probs = {"yes": 0.0, "no": 0.0}
+        for alternative in getattr(token, "top_logprobs", None) or []:
+            key = str(getattr(alternative, "token", "")).strip().strip('"').lower()
+            if key in probs:
+                probs[key] += math.exp(float(alternative.logprob))
+        total = probs["yes"] + probs["no"]
+        return probs["yes"] / total if total else None
+    return None
+
+
 def parse_answer(text: str, count: int) -> tuple[int | None, float, str]:
     found = re.search(r"\{.*\}", text or "", flags=re.S)
     if not found:
@@ -202,8 +228,9 @@ def parse_answer(text: str, count: int) -> tuple[int | None, float, str]:
 class PointVerifier:
     """Cliente do VLM para a confirmação; uma instância por PointAskService."""
 
-    def __init__(self, *, base_url: str, model: str, api_key: str = "", timeout_seconds: float = 6.0) -> None:
+    def __init__(self, *, base_url: str, model: str, api_key: str = "", timeout_seconds: float = 6.0, min_yes: float = MIN_YES) -> None:
         self.base_url = base_url.rstrip("/")
+        self.min_yes = float(min_yes)
         self.model = model
         self.api_key = api_key or "no-key"
         self.timeout = float(timeout_seconds)
@@ -227,24 +254,30 @@ class PointVerifier:
         except OSError:
             return False
 
-    async def _pair(self, crop_url: str, photo: Path) -> tuple[bool, float, str]:
+    async def _pair(self, crop_url: str, photo: Path) -> tuple[float, str]:
+        """(P(sim), as duas descrições). Sem resposta lida, 0."""
         pair_url = await asyncio.to_thread(side_by_side_data_url, base64.b64decode(crop_url.split(",", 1)[1]), photo)
         if pair_url is None:
-            return False, 0.0, "foto ilegível"
+            return 0.0, "foto ilegível"
         response = await self._vlm().chat.completions.create(
-            model=self.model, temperature=0.0, max_tokens=160,
+            # as descrições chegam a 180 tokens; cortada antes do «yes»/«no», a resposta vale 0
+            model=self.model, temperature=0.0, max_tokens=300, logprobs=True, top_logprobs=10,
             messages=[{"role": "user", "content": [
                 {"type": "image_url", "image_url": {"url": pair_url}},
                 {"type": "text", "text": PROMPT_SIDE},
             ]}],
         )
-        text = (response.choices[0].message.content or "") if response.choices else ""
-        return parse_pair(text)
+        choice = response.choices[0] if response.choices else None
+        same, answered, reason = parse_pair((choice.message.content or "") if choice else "")
+        if not answered:
+            return 0.0, reason
+        logprobs = getattr(choice, "logprobs", None)
+        probability = yes_probability(getattr(logprobs, "content", None))
+        return (probability if probability is not None else (1.0 if same else 0.0)), reason
 
     async def verify(self, crop_jpeg: bytes, photos: list[Path]) -> VerifyResult:
-        """Uma pergunta sim/não por candidata, todas em paralelo. Exatamente um
-        «sim» → essa; vários → o de maior confiança (e, em empate, o primeiro,
-        que é o de maior cosseno); nenhum → None."""
+        """Uma pergunta por candidata, todas em paralelo. A primeira, pela ordem da
+        pesquisa, a que o modelo dá P(sim) ≥ min_yes → essa; nenhuma → None."""
         started = time.perf_counter()
         if not photos:
             return VerifyResult("error", None, 0.0, "sem fotos das candidatas", 0.0)
@@ -252,18 +285,16 @@ class PointVerifier:
             return VerifyResult("unavailable", None, 0.0, f"VLM sem resposta em {self.base_url}", (time.perf_counter() - started) * 1000)
         crop_url = crop_data_url(crop_jpeg)
         results = await asyncio.gather(*(self._pair(crop_url, p) for p in photos), return_exceptions=True)
-        answers: list[tuple[bool, float, str]] = []
+        answers: list[tuple[float, str]] = []
         for item in results:
             if isinstance(item, BaseException):
                 logger.warning("point.verify.failed: %s: %s", type(item).__name__, item)
                 return VerifyResult("error", None, 0.0, f"{type(item).__name__}", (time.perf_counter() - started) * 1000)
             answers.append(item)
-        yes = [(index, confidence, reason) for index, (same, confidence, reason) in enumerate(answers) if same]
         elapsed = (time.perf_counter() - started) * 1000
-        if not yes:
-            reasons = "; ".join(f"{LETTERS[i]}: {r}" for i, (_, _, r) in enumerate(answers) if r)[:80]
-            return VerifyResult("ok", None, max((c for _, c, _ in answers), default=0.0), reasons, elapsed)
-        index, confidence, reason = max(yes, key=lambda item: (item[1], -item[0]))
-        if len(yes) > 1:
-            reason = f"{len(yes)} candidatas «sim»; {reason}"
-        return VerifyResult("ok", index, confidence, reason, elapsed)
+        yes = tuple(p for p, _ in answers)
+        index = next((i for i, p in enumerate(yes) if p >= self.min_yes), None)
+        if index is None:
+            reasons = "; ".join(f"{LETTERS[i]}: {r}" for i, (_, r) in enumerate(answers) if r)[:80]
+            return VerifyResult("ok", None, max(yes, default=0.0), reasons, elapsed, yes)
+        return VerifyResult("ok", index, yes[index], answers[index][1], elapsed, yes)

@@ -493,12 +493,10 @@ class Settings(BaseSettings):
     POINT_ASSET_TTL_SECONDS: int = 600  # crop/cutout em memória, por request_id, para a legenda
     # pasta de depuração: guarda vista, crop e cutout de cada toque (só em testes)
     POINT_DEBUG_DIR: str = ""
-    # O modelo de visão confirma a peça entre as melhores candidatas (POINT_VERIFY_TOP_K):
-    # confirma uma → é essa, com certeza; nenhuma → «não encontro esta peça no acervo» e os
-    # cartões das parecidas. A escolha do VLM só vale se a candidata tiver cosseno ≥
-    # POINT_VERIFY_MIN_SCORE ou hotspot neste panorama (medido 2026-10-28: as escolhas
-    # erradas eram decoração do edifício abaixo de 0,6; a 2026-12-09, em 135 toques reais, subir para 0,75 tirou
-    # 8 das 13 peças erradas que o VLM dava por certas, sem perder nenhuma certa). Sem VLM a responder, o fluxo é o de sempre.
+    # O modelo de visão decide entre as melhores candidatas (POINT_VERIFY_TOP_K), sem o cosseno da pesquisa:
+    # a primeira a que dá P(sim) ≥ POINT_VERIFY_MIN_YES é a peça, sempre sem certeza («parece ser…»);
+    # nenhuma → «não encontro esta peça no acervo» e os cartões das parecidas. Sem VLM a responder, o fluxo é o
+    # de sempre. Medido a 2026-12-09 em 135 toques reais (docs/amalia-vl-e-salvaguardas.md).
     POINT_VERIFY_ENABLED: bool = False
     # o modelo de visão do deploy/vlm/amalia_vlm.sh (AMALIA-VL na :8005 desde 2026-12-07); não é usado no chat
     POINT_VERIFY_BASE_URL: str = "http://127.0.0.1:8005/v1"
@@ -506,12 +504,7 @@ class Settings(BaseSettings):
     POINT_VERIFY_API_KEY: str = ""
     POINT_VERIFY_TIMEOUT_SECONDS: float = 6.0
     POINT_VERIFY_TOP_K: int = 3
-    POINT_VERIFY_MIN_SCORE: float = 0.75
-    POINT_VERIFY_MIN_CONFIDENCE: float = 0.6
-    # O VLM rejeita as candidatas todas mas a primeira tem cosseno ≥ isto → é essa, sem certeza
-    # («parece ser…»), em vez de «não encontro». 0 desliga. Medido a 2026-12-09 em 142 toques reais:
-    # o VLM rejeitava a peça certa em 1.º lugar em 39; nenhum toque sem a peça nas candidatas passava de 0,84.
-    POINT_VERIFY_FALLBACK_SCORE: float = 0.85
+    POINT_VERIFY_MIN_YES: float = 0.005
     # As salvaguardas do chat (app/services/guardrails.py): o AMALIAGuard vê a mensagem do visitante antes de
     # tudo o resto, e uma mensagem insegura tem uma resposta fixa. GUARD_BASE_URL vazio = sem salvaguardas;
     # em produção é http://127.0.0.1:8006/v1 (deploy/guard/amalia_guard.sh). Sem resposta do modelo, o chat segue.
