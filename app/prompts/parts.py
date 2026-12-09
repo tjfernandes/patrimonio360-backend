@@ -11,7 +11,9 @@ mensagem de sistema e só os dados na do utilizador, faz o que se pede
 `SplitPrompt` é um `str`: como texto é a instrução seguida dos dados, que é o
 que os registos, os testes e os modelos falsos dos testes leem. O serviço do
 modelo (`LLMService`) manda `system` como mensagem de sistema e `user` como
-mensagem do utilizador.
+mensagem do utilizador. `turns` são pares (utilizador, assistente) que vão
+entre a mensagem de sistema e a do utilizador, como conversa anterior: exemplos
+que a AMÁLIA segue melhor do que regras escritas (docs/seguimentos.md).
 """
 from __future__ import annotations
 
@@ -19,11 +21,14 @@ from __future__ import annotations
 class SplitPrompt(str):
     system: str
     user: str
+    turns: tuple[tuple[str, str], ...]
 
-    def __new__(cls, *, system: str, user: str) -> "SplitPrompt":
-        prompt = super().__new__(cls, f"{system}\n\n{user}")
+    def __new__(cls, *, system: str, user: str, turns: tuple[tuple[str, str], ...] = ()) -> "SplitPrompt":
+        examples = "".join(f"{asked}\n{answered}\n\n" for asked, answered in turns)
+        prompt = super().__new__(cls, f"{system}\n\n{examples}{user}")
         prompt.system = system
         prompt.user = user
+        prompt.turns = tuple(turns)
         return prompt
 
 

@@ -22,7 +22,7 @@ import logging  # noqa: E402
 logging.disable(logging.CRITICAL)
 from app.prompts.query_planner_prompts import (  # noqa: E402
     build_author_name_prompt, build_author_only_prompt,
-    build_request_completion_prompt, build_request_reading_prompt, build_visual_request_prompt,
+    build_follow_up_request_prompt, build_request_reading_prompt, build_visual_request_prompt,
 )
 from app.schemas.chat import ResponseFormatObject  # noqa: E402
 from app.services.chat_service import ChatService  # noqa: E402
@@ -89,10 +89,17 @@ async def leitura(m):
     async def um(caso):
         _id, mensagem, conversa, _intencoes, seguimento, lingua, tem, nao_tem = caso
         d = await m.perguntar(build_request_reading_prompt(museum_name="Museu Nacional de Arte Antiga", history_lines=conversa, message=mensagem))
-        if d.get("seguimento") is True and dobrar(d.get("pedido")) in ("", dobrar(mensagem)):
-            # como no serviço: um seguimento que veio por completar leva a segunda pergunta
-            completo = (await m.perguntar(build_request_completion_prompt(history_lines=conversa, message=mensagem), 120)).get("pedido")
-            d = dict(d, pedido=ChatService._bare_rewritten_request(completo) or d.get("pedido"), segunda_pergunta=True)
+        if d.get("seguimento") is True and conversa:
+            # como no serviço: um seguimento leva sempre a segunda pergunta, que parte do último pedido do visitante;
+            # se ela devolver a mensagem como veio, a mensagem percebe-se sozinha (scripts/medir_seguimentos.py)
+            anterior = [linha.split(": ", 1)[1] for linha in conversa if linha.startswith("Visitante: ")][-1]
+            guia = ([linha.split(": ", 1)[1] for linha in conversa if linha.startswith("Guia: ")] or [""])[-1]
+            completo = ChatService._bare_rewritten_request((await m.perguntar(
+                build_follow_up_request_prompt(previous_request=anterior, shown=guia, message=mensagem), 120)).get("pedido"))
+            if completo and dobrar(completo) == dobrar(mensagem):
+                d = dict(d, seguimento=False, pedido=mensagem, segunda_pergunta=True)
+            elif completo:
+                d = dict(d, pedido=completo, segunda_pergunta=True)
         pedido = dobrar(d.get("pedido"))
         return (caso, d,
                 seguimento is None or d.get("seguimento") is seguimento,

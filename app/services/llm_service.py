@@ -106,6 +106,7 @@ class LLMService:
         system_prompt: str | None,
         model_override: str | None,
         max_tokens: int | None = None,
+        turns: tuple[tuple[str, str], ...] = (),
     ) -> tuple[dict[str, Any], str, str, str]:
         provider = self.settings.LLM_PROVIDER.strip().lower()
         if provider != "openai_compatible":
@@ -128,6 +129,9 @@ class LLMService:
         messages: list[dict[str, str]] = []
         if system_content:
             messages.append({"role": "system", "content": system_content})
+        # os exemplos de um SplitPrompt, como conversa anterior (app/prompts/parts.py)
+        for asked, answered in turns:
+            messages += [{"role": "user", "content": asked}, {"role": "assistant", "content": answered}]
         messages.append({"role": "user", "content": user_content})
 
         payload: dict[str, Any] = {
@@ -193,12 +197,14 @@ class LLMService:
         tools: list[dict[str, Any]] | None = None,
     ) -> LLMResponse:
         # `step` é só o nome do passo nos logs (ex.: "leitura_do_pedido")
+        turns = tuple(getattr(message, "turns", ()) or ())
         message, system_prompt = split_prompt(message, system_prompt)
         payload, provider, model, user_content = self._build_payload(
             message=message,
             response_format=response_format,
             system_prompt=system_prompt,
             model_override=model_override,
+            turns=turns,
             max_tokens=max_tokens,
         )
         if tools:
@@ -364,12 +370,14 @@ class LLMService:
         É o que a resposta final usa quando o pedido veio por SSE; a
         chamada não-stream continua intacta.
         """
+        turns = tuple(getattr(message, "turns", ()) or ())
         message, system_prompt = split_prompt(message, system_prompt)
         payload, provider, model, user_content = self._build_payload(
             message=message,
             response_format=response_format,
             system_prompt=system_prompt,
             model_override=model_override,
+            turns=turns,
         )
         payload["stream"] = True
         payload["stream_options"] = {"include_usage": True}

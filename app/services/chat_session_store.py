@@ -31,6 +31,9 @@ class ChatSessionState:
     paged_results_by_request_id: dict[str, dict[str, Any]] = field(default_factory=dict)
     rolling_summary: str = ""
     history: list[ChatTurn] = field(default_factory=list)
+    # o último pedido do visitante, completo: num seguimento, o pedido reescrito («e em ouro» depois de «brincos de
+    # prata» → «Mostra-me brincos de ouro»). É dele que parte o seguimento seguinte.
+    last_request: str = ""
     updated_at: float = field(default_factory=time)
 
 
@@ -65,6 +68,7 @@ class ChatSessionStore:
             existing.paged_results_by_request_id = {}
             existing.rolling_summary = ""
             existing.history = []
+            existing.last_request = ""
 
         existing.updated_at = time()
         return existing

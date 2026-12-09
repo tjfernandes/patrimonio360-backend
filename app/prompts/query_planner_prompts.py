@@ -54,7 +54,7 @@ def build_request_reading_prompt(
     respondia ao visitante no campo «pedido» e dizia seguimento em 48 das 100
     mensagens completas. Com a instrução na mensagem de sistema e o lembrete no
     fim da do utilizador: seguimento 120/120, língua 114/120, pedido 114/120
-    (com a segunda pergunta, build_request_completion_prompt). A redação é
+    (com a segunda pergunta, hoje build_follow_up_request_prompt). A redação é
     sensível: «true|false» em vez de «false|true», a língua explicada com «olha
     só para a mensagem», ou o pedido descrito antes do seguimento, e os
     seguimentos deixavam de se reconhecer (8/16) ou tudo passava a seguimento
@@ -85,35 +85,68 @@ def build_request_reading_prompt(
     )
 
 
-def build_request_completion_prompt(*, history_lines: list[str], message: str) -> str:
-    """A segunda pergunta da leitura do pedido: a AMÁLIA reconhece um seguimento
-    («E do século XVI?») mas, na mesma resposta, copia a mensagem em vez de a
-    completar (10 dos 16 seguimentos de tests/request_reading_cases.py). Com a
-    pergunta feita à parte, só para os seguimentos, completa-a.
-    """
-    history = "\n".join(line for line in history_lines if line.strip()) or "(nenhuma)"
+# O pedido completo de um seguimento. A AMÁLIA segue exemplos melhor do que regras: as regras vão na mensagem de
+# sistema e os exemplos como conversa anterior (pedido → resposta), antes da mensagem do visitante. Parte do último
+# pedido COMPLETO (guardado na sessão), não das mensagens cruas, para os seguimentos encadeados («e em ouro» →
+# «e do século XIX?»). Medido a 2026-12-09 (scripts/medir_seguimentos.py, tests/follow_up_cases.py): pedidos mal
+# completados 24 de 72 → 2 de 72 nos seguimentos de afinação; 12 de 34 → 3 de 34 nos de controlo; das 14
+# mensagens que se percebem sozinhas, nenhuma alterada. docs/seguimentos.md.
+_FOLLOW_UP_RULES = (
+    "És o pré-processador de um guia de museu. Recebes o PEDIDO ANTERIOR do visitante, o que o guia mostrou e a MENSAGEM "
+    "NOVA. Escreves o pedido que o visitante faz com a mensagem nova, completo, para se perceber sem a conversa. Não lhe "
+    "respondes.\n"
+    "Como fazer:\n"
+    "1. Se a mensagem nova já se percebe sozinha (diz o que procura ou de que fala), é um pedido novo: copia-a tal como "
+    "está, sem nada do pedido anterior.\n"
+    "2. Se a mensagem nova só muda ou junta uma parte do pedido anterior, parte do PEDIDO ANTERIOR e muda só isso; o resto "
+    "fica igual. Uma época, um material, um tipo de peça ou um autor novos ficam no lugar dos que havia; uma condição nova "
+    "(«só as de…», «com…», «na visita») junta-se.\n"
+    "3. Se a mensagem fala de uma peça que o guia mostrou («a segunda», «essa», «o», «a»), escreve o título dessa peça; se "
+    "fala do autor dela («desse autor», «do mesmo pintor»), escreve o nome do autor.\n"
+    "4. Se a mensagem pergunta pelas peças mostradas («qual delas», «quais estão na visita»), diz de que peças se fala, com "
+    "as palavras do pedido anterior.\n"
+    "5. Escreve na língua da mensagem nova. Não acrescentes nada que não esteja no pedido anterior ou na mensagem.\n"
+    'Devolves só JSON: {"pedido": "..."}'
+)
+
+# (pedido anterior, o que o guia mostrou, mensagem nova, pedido completo). Nenhum é das perguntas de medição; dois
+# são mensagens que se percebem sozinhas e ficam como estão.
+_FOLLOW_UP_EXAMPLES = (
+    ("Mostra-me jarras do século XVIII", "mostrou 2 peças: Jarra; Jarra (par)", "e do século XVII?", "Mostra-me jarras do século XVII"),
+    ("Mostra-me colares de ouro", "mostrou 2 peças: Colar; Colar com pendente", "Tens tapeçarias?", "Tens tapeçarias?"),
+    ("Mostra-me colares de ouro", "mostrou 2 peças: Colar; Colar com pendente", "e de coral?", "Mostra-me colares de coral"),
+    ("Mostra-me retratos de Columbano", "mostrou 3 peças: Retrato de Homem; Retrato de Senhora; Auto-retrato", "fala-me do terceiro",
+     "Fala-me do Auto-retrato de Columbano"),
+    ("Mostra-me moedas anteriores a 1500", "mostrou 2 peças: Moeda; Moeda", "e posteriores?", "Mostra-me moedas posteriores a 1500"),
+    ("Mostra-me o Painel do Infante", "mostrou 1 peça: Painel do Infante (Nuno Gonçalves)", "O que é uma custódia?", "O que é uma custódia?"),
+    ("Mostra-me tapetes", "mostrou 2 peças: Tapete; Tapete", "só os persas", "Mostra-me tapetes persas"),
+    ("Mostra-me o Painel do Infante", "mostrou 1 peça: Painel do Infante (Nuno Gonçalves)", "de que é feito?", "De que é feito o Painel do Infante?"),
+    ("Mostra-me o Retrato de Mulher", "mostrou 1 peça: Retrato de Mulher (Columbano Bordalo Pinheiro)", "há mais desse pintor?",
+     "Há mais obras de Columbano Bordalo Pinheiro?"),
+    ("Mostra-me leques", "mostrou 2 peças: Leque; Leque", "quais são os mais antigos?", "Quais são os leques mais antigos?"),
+    ("Faz-me um percurso sobre ourivesaria", "criou um percurso de 12 paragens sobre «ourivesaria»", "tira as três últimas",
+     "Faz-me um percurso sobre ourivesaria sem as três últimas paragens"),
+)
+
+
+def _follow_up_input(previous_request: str, shown: str, message: str) -> str:
+    return f"PEDIDO ANTERIOR: {previous_request}\nO GUIA: {shown}\nMENSAGEM NOVA: «{message}»"
+
+
+def build_follow_up_request_prompt(*, previous_request: str, shown: str, message: str) -> SplitPrompt:
+    """O pedido completo de um seguimento («e depois de Cristo?» depois de «Encontra estátuas religiosas antes de
+    Cristo» → «Encontra estátuas religiosas depois de Cristo»). `previous_request` é o último pedido completo da
+    conversa; `shown`, o que o guia mostrou nessa resposta («mostrou 2 peças: …»). Uma mensagem que se percebe
+    sozinha volta como está."""
     return SplitPrompt(
-        system=(
-            "És o pré-processador de um guia de museu. A mensagem de um visitante continua a conversa anterior e não se percebe sem ela. "
-            "Reescreves a mensagem de forma completa, para se perceber sozinha: vais buscar à conversa aquilo de que a mensagem fala "
-            "(«Quem o fez?» depois de se falar da Custódia de Belém → «Quem fez a Custódia de Belém?»; «E de prata?» depois de "
-            "«Mostra-me brincos de ouro» → «Mostra-me brincos de prata»). Escreves na língua da mensagem (se está em inglês, em inglês), "
-            "não lhe respondes e não acrescentas nada que não esteja na mensagem ou na conversa.\n"
-            # «e depois de cristo apenas» depois de «Encontra estátuas antes de cristo de marmore» ficava como estava, e a
-            # pesquisa perdia as estátuas de mármore (2026-12-09). Com esta frase, nos 16 seguimentos de
-            # tests/request_reading_cases.py e em 8 que mudam uma parte do pedido (temperatura 0): pedidos que não
-            # ficam completos 10 de 24 → 6 de 24; dos 8 novos 3 → 0. docs/seguimento-que-muda-uma-parte.md
-            "Quando a mensagem só muda ou junta uma parte do pedido anterior (uma época, um material, um tipo, um autor), o pedido "
-            "completo é o pedido anterior com essa parte mudada ou junta, e o resto fica («e só as do século XVIII?» depois de "
-            "«Mostra-me cómodas de pau-santo» → «Mostra-me cómodas de pau-santo do século XVIII»).\n"
-            # o valor do exemplo fica «...»: com uma descrição lá dentro, a AMÁLIA devolvia a descrição
-            'Devolves só JSON: {"pedido": "..."}, em que o valor é a mensagem reescrita e mais nada, sem comentário.'
-        ),
-        user=(
-            f"CONVERSA ANTERIOR:\n{history}\n\nMENSAGEM DO VISITANTE:\n«{message}»\n\n"
-            "Devolve o JSON só com a mensagem reescrita de forma completa, na língua dela (não lhe respondas nem a comentes)."
+        system=_FOLLOW_UP_RULES,
+        user=_follow_up_input(previous_request, shown or "(nada)", message),
+        turns=tuple(
+            (_follow_up_input(previous, said, new), json.dumps({"pedido": complete}, ensure_ascii=False))
+            for previous, said, new, complete in _FOLLOW_UP_EXAMPLES
         ),
     )
+
 
 def build_author_name_prompt(*, message: str, words: str) -> str:
     """Ficha do autor: `words` são as palavras da mensagem que
