@@ -514,7 +514,20 @@ def _period_lines(period, *, english: bool) -> tuple[str, str]:
     return _PERIOD_RULE_PT, f"ÉPOCA DO PEDIDO: {years_text(period)}. As peças são dessas datas.\n"
 
 
-def build_draft_opening_prompt(*, user_message: str, cards: str, language: str | None = None, period=None) -> str:
+def _era_line(era: tuple[str, str] | None, *, english: bool) -> str:
+    """A linha da era quando o pedido diz só «antes de Cristo» ou «depois de Cristo»: a era e os séculos das peças
+    mostradas (ChatService._era_for_opening). Só a linha, sem regra: com uma regra o modelo nomeava peças e
+    arredondava os séculos (2026-12-09)."""
+    if era is None:
+        return ""
+    said, centuries = era
+    if english:
+        return f"PERIOD OF THE REQUEST: {said}. " + (f"The objects date {centuries}.\n" if centuries else "The records give the date of each object.\n")
+    return f"ÉPOCA DO PEDIDO: {said}. " + (f"As peças são {centuries}.\n" if centuries else "As fichas dizem a data de cada peça.\n")
+
+
+def build_draft_opening_prompt(*, user_message: str, cards: str, language: str | None = None, period=None,
+                               era: tuple[str, str] | None = None) -> str:
     """A abertura da resposta, com o pedido e os cartões que vão ser mostrados: é o texto todo, as peças
     dizem-se nos cartões. As regras vão na mensagem de sistema; as fichas e, no fim, o pedido do visitante,
     na do utilizador.
@@ -527,8 +540,9 @@ def build_draft_opening_prompt(*, user_message: str, cards: str, language: str |
     apanhadas pelo serviço (`_OPENING_DENIES`), que pede a de `build_plain_opening_prompt`.
 
     `period`: a época ou o estilo do pedido (app/services/periods.py), quando os cartões são as peças dessas
-    datas."""
+    datas. `era`: («depois de Cristo», «dos séculos XV a XIX»), quando o pedido diz só a era (_era_line)."""
     period_rule, period_line = _period_lines(period, english=_normalize_language(language) == "en")
+    period_line = period_line or _era_line(era, english=_normalize_language(language) == "en")
     if _normalize_language(language) == "en":
         return SplitPrompt(
             system=(

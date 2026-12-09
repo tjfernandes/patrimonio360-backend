@@ -46,6 +46,7 @@ from app.services.catalogue_analytics import (
     count_query,
     century_label,
     century_of,
+    roman,
     mentions_tour_scope,
     parse_catalogue_analytics,
     readable_catalogue_date,
@@ -4137,7 +4138,7 @@ class ChatService:
                 return fixed_opening
             written, info = await self._draft_opening(
                 user_message=user_message, cards_text=self._draft_cards_text(cards, visual_facts), language=language, term=term,
-                period=period,
+                period=period, era=None if period is not None or term else self._era_for_opening(user_message, cards, english=english),
             )
             opening_info.update(info)
             return written
@@ -4179,7 +4180,7 @@ class ChatService:
 
     async def _draft_opening(
         self, *, user_message: str, cards_text: str, language: str | None, term: str | None = None,
-        period: Period | None = None,
+        period: Period | None = None, era: tuple[str, str] | None = None,
     ) -> tuple[str, dict[str, object]]:
         """A abertura de uma resposta com cartões, e o que se passou ao escrevê-la.
 
@@ -4195,9 +4196,11 @@ class ChatService:
             # em vez de «manifesta-se nesta pintura através da linha ondulante do desenho», 2026-12-09).
             prompt = build_term_opening_prompt(user_message=user_message, term=term, cards=cards_text, language=language)
         else:
-            prompt = build_draft_opening_prompt(user_message=user_message, cards=cards_text, language=language, period=period)
+            prompt = build_draft_opening_prompt(user_message=user_message, cards=cards_text, language=language, period=period, era=era)
             if period is not None:
                 info["opening_period"] = period.key
+            if era is not None:
+                info["opening_era"] = era[0]
         written = await self._draft_ask(prompt, "abertura", 150, clean=clean)
         if written and self._OPENING_DENIES.search(written):
             log_event(logger, logging.INFO, "chat.opening.asked_again", request=user_message[:120], denied=written)
@@ -4208,6 +4211,46 @@ class ChatService:
             if written and self._OPENING_DENIES.search(written):
                 written = ""
         return written or "", info
+
+    def _era_for_opening(self, request: str, cards: list[ArtifactResult], *, english: bool = False) -> tuple[str, str] | None:
+        """(a era, os séculos das peças) quando o pedido diz só «antes de Cristo» ou «depois de Cristo», sem um
+        século nem um ano. Sem isto a abertura inventava as datas: «Encontra estátuas depois de Cristo de
+        religiosas» abria com «estátuas de religiosas criadas após o ano 1000», ao lado de peças dos séculos XV
+        a XIX (2026-12-09). Com a era e os séculos das fichas: «criadas depois de Cristo, entre os séculos XV e
+        XIX». Os séculos saem dos anos das fichas, não de um modelo."""
+        temporal = self._extract_before_christ_temporal_query(request)
+        if temporal.start_year == -10000:
+            said = "BC" if english else "antes de Cristo"
+        elif temporal.end_year == 9999:
+            said = "AD" if english else "depois de Cristo"
+        else:
+            return None
+        return said, self._cards_centuries_text(cards, english=english)
+
+    @staticmethod
+    def _cards_centuries_text(cards: list[ArtifactResult], *, english: bool = False) -> str:
+        """Os séculos que as datas destas peças cobrem: «dos séculos XV a XIX», «do século V a.C. ao século I
+        d.C.»; vazio sem datas."""
+        years = [year for card in cards for year in (card.start_year, card.end_year) if isinstance(year, int)]
+        if not years:
+            return ""
+        first, last = century_of(min(years)), century_of(max(years))
+        if english:
+            def ordinal(century: int) -> str:
+                n = abs(century)
+                suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+                return f"{n}{suffix}"
+
+            if first == last:
+                return f"from the {ordinal(first)} century{' BC' if first < 0 else ''}"
+            if first < 0 < last:
+                return f"from the {ordinal(first)} century BC to the {ordinal(last)} century AD"
+            return f"from the {ordinal(first)} to the {ordinal(last)} century{' BC' if last < 0 else ''}"
+        if first == last:
+            return f"do século {century_label(first)}"
+        if first < 0 < last:
+            return f"do século {roman(first)} a.C. ao século {roman(last)} d.C."
+        return f"dos séculos {roman(first)} a {roman(last)}{' a.C.' if last < 0 else ''}"
 
     async def _results_page_card_summaries(
         self, *, request: dict[str, Any], cards: list[ArtifactResult], language: str | None

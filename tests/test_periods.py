@@ -346,3 +346,83 @@ class TestOpening(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestEraOpening(unittest.TestCase):
+    """«antes de Cristo» ou «depois de Cristo» sozinhos: a abertura recebe a era e os séculos das peças, que de
+    outro modo inventava («estátuas de religiosas criadas após o ano 1000», ao lado de peças dos séculos XV a XIX)."""
+
+    @staticmethod
+    def _cards(*years):
+        from app.schemas.chat import ArtifactResult
+
+        return [ArtifactResult(artifact_id=str(i), start_year=start, end_year=end) for i, (start, end) in enumerate(years)]
+
+    def _era(self, request, cards, english=False):
+        return object.__new__(ChatService)._era_for_opening(request, cards, english=english)
+
+    def test_the_era_alone_gives_the_era_and_the_centuries_of_the_pieces(self) -> None:
+        cards = self._cards((1701, 1900), (1401, 1500), (1650, 1725), (None, None))
+        self.assertEqual(self._era("Encontra estátuas depois de Cristo de religiosas", cards), ("depois de Cristo", "dos séculos XV a XIX"))
+        self.assertEqual(self._era("esculturas d.C.", cards, english=True), ("AD", "from the 15th to the 19th century"))
+        antiguidades = self._cards((-500, -401), (-100, 100))
+        self.assertEqual(self._era("estátuas antes de Cristo de mármore", antiguidades),
+                         ("antes de Cristo", "do século V a.C. ao século I d.C."))
+        self.assertEqual(self._era("statues BC", antiguidades, english=True),
+                         ("BC", "from the 5th century BC to the 1st century AD"))
+        self.assertEqual(self._era("estátuas antes de Cristo", self._cards((-500, -401))), ("antes de Cristo", "do século V a.C."))
+        self.assertEqual(self._era("estátuas antes de Cristo", self._cards((-500, -401), (-300, -201))),
+                         ("antes de Cristo", "dos séculos V a III a.C."))
+        self.assertEqual(self._era("estátuas antes de Cristo", self._cards((None, None))), ("antes de Cristo", ""))
+
+    def test_a_century_or_a_year_or_no_era_is_not_this(self) -> None:
+        cards = self._cards((1701, 1800))
+        for request in ("estátuas do século V a.C.", "peças do século II d.C.", "Encontra estátuas de religiosas",
+                        "moedas de 79 d.C.", "Há pratos de Macau?"):
+            with self.subTest(request=request):
+                self.assertIsNone(self._era(request, cards))
+
+    def test_the_line_goes_to_the_opening(self) -> None:
+        cards = TestOpening.CARDS
+        for language, line in (
+            ("pt", "ÉPOCA DO PEDIDO: depois de Cristo. As peças são dos séculos XV a XIX.\nPEDIDO DO VISITANTE:"),
+            ("en", "PERIOD OF THE REQUEST: AD. The objects date from the 15th to the 19th century.\nVISITOR'S REQUEST:"),
+        ):
+            with self.subTest(language=language):
+                era = ("AD", "from the 15th to the 19th century") if language == "en" else ("depois de Cristo", "dos séculos XV a XIX")
+                prompt = build_draft_opening_prompt(user_message="estátuas", cards=cards, language=language, era=era)
+                self.assertIn(line, prompt.user)
+                # só a linha: a regra das épocas e dos estilos não vai
+                self.assertNotIn("estilo das peças", prompt.system)
+                self.assertNotIn("style of the objects", prompt.system)
+        prompt = build_draft_opening_prompt(user_message="estátuas", cards=cards, era=("antes de Cristo", ""))
+        self.assertIn("ÉPOCA DO PEDIDO: antes de Cristo. As fichas dizem a data de cada peça.\n", prompt.user)
+        # uma época nomeada manda
+        prompt = build_draft_opening_prompt(user_message="peças barrocas", cards=cards, period=periods.by_key("barroco"),
+                                            era=("depois de Cristo", "do século XVII"))
+        self.assertNotIn("depois de Cristo", prompt.user)
+
+    def test_the_service_gives_the_era_only_without_a_period_or_a_term(self) -> None:
+        service = object.__new__(ChatService)
+        seen: list = []
+
+        async def _draft_opening(**kwargs):
+            seen.append(kwargs)
+            return "Uma frase.", {}
+
+        async def _draft_card_sentence(card, **_kwargs):
+            return "Frase."
+
+        service._draft_opening = _draft_opening
+        service._draft_card_sentence = _draft_card_sentence
+        service._draft_cards_text = lambda cards, facts: "FICHAS"
+        cards = self._cards((1401, 1500), (1801, 1900))
+        for kwargs, era in (({}, ("depois de Cristo", "dos séculos XV a XIX")), ({"term": "Cristo"}, None),
+                            ({"period": periods.by_key("barroco")}, None)):
+            with self.subTest(kwargs=kwargs):
+                seen.clear()
+                try:
+                    asyncio.run(service._draft_answer(user_message="estátuas depois de Cristo", cards=cards, language="pt", **kwargs))
+                except Exception:  # noqa: BLE001 — o resto do rascunho não interessa aqui
+                    pass
+                self.assertEqual(seen[0]["era"], era)

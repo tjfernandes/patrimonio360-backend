@@ -131,3 +131,10 @@ Vistas ao repetir as 272 perguntas de teste em produção.
 - **«não são» é uma negação.** A abertura que diz «Estas peças não são relógios de mesa» é pedida outra
   vez, como as que dizem «não temos». Na volta de 2026-12-09 foram 8 aberturas, todas a negar ou a
   ressalvar o pedido.
+- **A abertura recebe a era e os séculos das peças.** Com «antes de Cristo» ou «depois de Cristo» sozinhos, sem
+  século nem ano, o modelo inventava as datas: «Encontra estátuas depois de Cristo de religiosas» abria com
+  «estátuas de religiosas criadas após o ano 1000», ao lado de peças dos séculos XV a XIX. Agora a abertura
+  leva a linha «ÉPOCA DO PEDIDO: depois de Cristo. As peças são dos séculos XV a XIX.», com os séculos tirados
+  dos anos das fichas mostradas (`ChatService._era_for_opening`), e abre com «criadas depois de Cristo, entre
+  os séculos XV e XIX». Vai só a linha: com uma regra a mais, o modelo nomeava peças e arredondava os séculos
+  («dos séculos XV a XVIII»). Não vale quando o pedido diz um século ou um ano, que o modelo já repete.
