@@ -47,10 +47,32 @@ mais das peças diferentes; e com duas imagens cada pedido não cabe numa cache 
 três pares ao mesmo tempo, 1,2 s.
 
 Os 24 pares são fotografias de catálogo do acervo: o «recorte» é o centro da fotografia da própria peça, e as
-peças diferentes são, na maior parte, de tipos diferentes. É um teste fácil. Não foi medido com recortes reais
-dos panoramas nem comparado com o Qwen3-VL (decisão de 2026-12-07).
+peças diferentes são, na maior parte, de tipos diferentes. É um teste fácil. Não foi comparado com o Qwen3-VL
+(decisão de 2026-12-07); com recortes reais, ver a secção seguinte.
 
 O modelo não dá a sua confiança: um «yes» vale 0,9 (acima de `POINT_VERIFY_MIN_CONFIDENCE`).
+
+### Com toques reais (2026-12-09)
+
+Repetidos em produção 142 toques reais dos registos (sem hotspot) e vistos à mão, o recorte ao lado das 3
+candidatas: em 60 a peça certa estava em 1.º lugar, em 2 noutro lugar, em 73 não estava e 7 ficaram por decidir.
+Dos 135, com o prompt de cima o AMALIA-VL confirmou 21 peças certas, deu como certa uma peça errada em 13 e
+rejeitou as 3 em 38 em que a peça lá estava, quase sempre a 1.ª e com cosseno alto: o ângulo, os reflexos do
+vidro, a peça vista de longe ou cortada.
+
+Juntar ao prompt que o ângulo, a luz, os reflexos e o enquadramento não contam deu o mesmo (20 certas,
+12 erradas, 39 rejeitadas); pedir também «os mesmos pormenores nos mesmos sítios» deu pior (18, 15, 38).
+O prompt ficou como estava.
+
+Mudou a decisão: quando o VLM rejeita as 3 e a 1.ª tem cosseno ≥ `POINT_VERIFY_FALLBACK_SCORE` (0,85),
+apresenta-se essa sem certeza («Não tenho a certeza, mas parece ser…», `confidence: "low"`,
+`verify.fallback: true`). Nos 135 toques: 39 certas em vez de 21 e nenhuma errada a mais. Nenhum dos 73
+toques sem a peça nas candidatas tinha a 1.ª acima de 0,84; com 0,80 entravam 5 erradas, com 0,83, 2.
+
+E o «sim» do VLM só vale com cosseno ≥ `POINT_VERIFY_MIN_SCORE` 0,75 (era 0,6): das 13 peças erradas dadas
+por certas saem 8, sem perder nenhuma certa. Um «sim» recusado por isto passa pela mesma regra do «parece ser…».
+Com as duas mudanças, nos 135 toques: 39 certas, 5 erradas, 20 em que a peça estava nas candidatas e se diz
+«não encontro», 71 «não encontro» certos. Os dois valores foram escolhidos com estes mesmos toques.
 
 ## O Qwen3-VL-8B
 
