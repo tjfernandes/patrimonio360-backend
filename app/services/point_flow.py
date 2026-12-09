@@ -150,7 +150,9 @@ async def answer_point_and_ask(
 
     # 4. a decisão. Com o VLM ligado (POINT_VERIFY_ENABLED) e a responder, é ele
     # que decide entre as melhores candidatas: confirma uma → é essa, com
-    # certeza; nenhuma → «não encontro esta peça», com os cartões das parecidas.
+    # certeza; nenhuma → «não encontro esta peça», com os cartões das parecidas,
+    # salvo se a primeira tiver cosseno ≥ POINT_VERIFY_FALLBACK_SCORE: essa,
+    # sem certeza («parece ser…»).
     # Sem VLM: acima do limiar, com certeza; entre o chão e o limiar, a mesma
     # peça mas sem certeza («parece ser…»); abaixo, nada.
     floor = float(getattr(settings, "POINT_LOW_CONFIDENCE_FLOOR", 0.45))
@@ -169,19 +171,24 @@ async def answer_point_and_ask(
             panorama_keys = nav.panorama_inventory_keys(museum_slug=museum_slug, museum_id=museum_id, panorama_key=request.panorama_key)
             if result.status == "ok":
                 verified = True
+                outcome.confidence = "none"
                 if result.match is not None and result.confidence >= float(getattr(settings, "POINT_VERIFY_MIN_CONFIDENCE", 0.6)):
                     chosen = top_k[result.match]
                     in_panorama = bool(chosen.inventory_number) and nav.normalize_inventory_key(chosen.inventory_number) in panorama_keys
-                    if in_panorama or chosen.score >= float(getattr(settings, "POINT_VERIFY_MIN_SCORE", 0.6)):
+                    if in_panorama or chosen.score >= float(getattr(settings, "POINT_VERIFY_MIN_SCORE", 0.75)):
                         outcome.chosen = chosen
                         outcome.confidence = "high" if chosen.score >= threshold else "verified"
                         # a confirmada passa a primeira: é o primeiro cartão
                         outcome.candidates = [chosen] + [c for c in outcome.candidates if c is not chosen]
                     else:
                         outcome.verify["rejected_by_score"] = True
-                        outcome.confidence = "none"
-                else:
-                    outcome.confidence = "none"
+                if outcome.chosen is None:
+                    # o VLM não confirmou nenhuma, mas a primeira é muito parecida: no museu o ângulo,
+                    # a luz e os reflexos enganam-no (medido 2026-12-09); apresenta-se sem certeza
+                    fallback = float(getattr(settings, "POINT_VERIFY_FALLBACK_SCORE", 0.0) or 0.0)
+                    if fallback > 0 and top_k[0].score >= fallback:
+                        outcome.chosen, outcome.confidence = top_k[0], "low"
+                        outcome.verify["fallback"] = True
     if not verified:
         if outcome.candidates and outcome.candidates[0].score >= threshold:
             outcome.chosen, outcome.confidence = outcome.candidates[0], "high"

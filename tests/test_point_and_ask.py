@@ -464,10 +464,11 @@ class TestPointAndAsk(_Base):
         self.assertEqual(service.query_logger.events[-1]["status"], "error")
 
     def test_verifier_confirms_a_runner_up(self) -> None:
-        # sem boosts: 1874 Pint 0,84 ≥ limiar 0,8 seria a escolhida; o VLM diz que é a 2.ª (14 Pint, cos 0,68)
+        # sem boosts: 1874 Pint 0,84 ≥ limiar 0,8 seria a escolhida; o VLM diz que é a 2.ª (14 Pint, cos 0,76 ≥ 0,75)
         from app.services.point_verify import VerifyResult
 
-        service = self._service(self.HITS, verify_result=VerifyResult("ok", 1, 0.95, "mesma moldura e cena", 700.0))
+        hits = [self.HITS[0], dict(self.HITS[1], score=0.88), self.HITS[2]]
+        service = self._service(hits, verify_result=VerifyResult("ok", 1, 0.95, "mesma moldura e cena", 700.0))
         response, events = self._ask(service)
         self.assertEqual(service.point_ask_service.verify_calls, [["1874 Pint", "14 Pint", "9 Pint"]])
         decided = next(e["payload"] for e in events if e["type"] == "point" and e["payload"]["stage"] == "decided")
@@ -490,6 +491,32 @@ class TestPointAndAsk(_Base):
         self.assertEqual(response.point["confidence"], "none")
         self.assertFalse(any(e["type"] == "token" for e in events))
         self.assertEqual(len(service.llm_service.prompts), 0)
+
+    def test_verifier_says_none_but_first_is_very_close(self) -> None:
+        # o VLM rejeita as três (ângulo, reflexos…), mas 1874 Pint tem cos 0,86 ≥ 0,85: «parece ser…»
+        from app.services.point_verify import VerifyResult
+
+        hits = [dict(self.HITS[0], score=0.93)] + self.HITS[1:]
+        service = self._service(hits, llm_text="Não tenho a certeza, mas parece ser a Fuga para o Egipto.",
+                                verify_result=VerifyResult("ok", None, 0.9, "peças diferentes", 650.0))
+        response, events = self._ask(service)
+        decided = next(e["payload"] for e in events if e["type"] == "point" and e["payload"]["stage"] == "decided")
+        self.assertEqual((decided["chosen"]["artifact_id"], decided["confidence"]), ("raiz:1874", "low"))
+        self.assertTrue(decided["verify"]["fallback"])
+        self.assertEqual(response.reply, "Não tenho a certeza, mas parece ser a Fuga para o Egipto.")
+        self.assertIn("a identificação não é segura (correspondência de 86 %", service.llm_service.prompts[0])
+        self.assertEqual([a.inventory_number for a in response.artifact_results], ["1874 Pint", "14 Pint", "9 Pint"])
+        self.assertTrue(service.query_logger.events[-1]["point"]["verify"]["fallback"])
+        # o «sim» do VLM numa candidata abaixo de POINT_VERIFY_MIN_SCORE (14 Pint, cos 0,68 < 0,75) não vale; fica a 1.ª
+        service = self._service(hits, verify_result=VerifyResult("ok", 1, 0.9, "mesma cena", 650.0))
+        response, _ = self._ask(service)
+        self.assertEqual((response.point["chosen"]["artifact_id"], response.point["confidence"]), ("raiz:1874", "low"))
+        self.assertTrue(response.point["verify"]["rejected_by_score"])
+        # desligado (0): volta o «não encontro»
+        service = self._service(hits, verify_result=VerifyResult("ok", None, 0.9, "peças diferentes", 650.0))
+        service.settings.POINT_VERIFY_FALLBACK_SCORE = 0.0
+        response, _ = self._ask(service)
+        self.assertTrue(response.reply.startswith("Não encontro esta peça no acervo"))
 
     def test_verifier_choice_below_score_gate_is_rejected(self) -> None:
         from app.services.point_verify import VerifyResult

@@ -497,7 +497,8 @@ class Settings(BaseSettings):
     # confirma uma → é essa, com certeza; nenhuma → «não encontro esta peça no acervo» e os
     # cartões das parecidas. A escolha do VLM só vale se a candidata tiver cosseno ≥
     # POINT_VERIFY_MIN_SCORE ou hotspot neste panorama (medido 2026-10-28: as escolhas
-    # erradas eram decoração do edifício abaixo de 0,6). Sem VLM a responder, o fluxo é o de sempre.
+    # erradas eram decoração do edifício abaixo de 0,6; a 2026-12-09, em 135 toques reais, subir para 0,75 tirou
+    # 8 das 13 peças erradas que o VLM dava por certas, sem perder nenhuma certa). Sem VLM a responder, o fluxo é o de sempre.
     POINT_VERIFY_ENABLED: bool = False
     # o modelo de visão do deploy/vlm/amalia_vlm.sh (AMALIA-VL na :8005 desde 2026-12-07); não é usado no chat
     POINT_VERIFY_BASE_URL: str = "http://127.0.0.1:8005/v1"
@@ -505,8 +506,12 @@ class Settings(BaseSettings):
     POINT_VERIFY_API_KEY: str = ""
     POINT_VERIFY_TIMEOUT_SECONDS: float = 6.0
     POINT_VERIFY_TOP_K: int = 3
-    POINT_VERIFY_MIN_SCORE: float = 0.60
+    POINT_VERIFY_MIN_SCORE: float = 0.75
     POINT_VERIFY_MIN_CONFIDENCE: float = 0.6
+    # O VLM rejeita as candidatas todas mas a primeira tem cosseno ≥ isto → é essa, sem certeza
+    # («parece ser…»), em vez de «não encontro». 0 desliga. Medido a 2026-12-09 em 142 toques reais:
+    # o VLM rejeitava a peça certa em 1.º lugar em 39; nenhum toque sem a peça nas candidatas passava de 0,84.
+    POINT_VERIFY_FALLBACK_SCORE: float = 0.85
     # As salvaguardas do chat (app/services/guardrails.py): o AMALIAGuard vê a mensagem do visitante antes de
     # tudo o resto, e uma mensagem insegura tem uma resposta fixa. GUARD_BASE_URL vazio = sem salvaguardas;
     # em produção é http://127.0.0.1:8006/v1 (deploy/guard/amalia_guard.sh). Sem resposta do modelo, o chat segue.
