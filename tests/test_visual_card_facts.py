@@ -364,7 +364,8 @@ class TestAnswerAllCards(_Base):
 
     def _prompt(self, **kwargs) -> str:
         base = dict(museum_name="MNAA", intent="search", mode="rag", rolling_summary="", filters_state={},
-                    user_message="estátuas", rewritten_query="estátuas", retrieval_context="[doc_1] Título: X | Inventário: 1")
+                    user_message="estátuas", rewritten_query="estátuas",
+                    retrieval_context="[doc_1] Título: X | Inventário: 1\n[doc_2] Título: Y | Inventário: 2")
         base.update(kwargs)
         return build_final_answer_prompt_v2(**base)
 
