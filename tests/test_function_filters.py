@@ -375,10 +375,13 @@ class TestOpening(_Base):
     def test_a_term_is_answered_with_what_the_records_say_about_it(self) -> None:
         written, info = self._opening("Um biombo é um painel articulado de várias folhas.", term="biombo")
         self.assertEqual((written, info), ("Um biombo é um painel articulado de várias folhas.", {"opening_term": "biombo"}))
-        self.assertIn("as fichas das peças do museu que falam de «biombo»", self.model.prompts[0])
+        # as regras, fixas, primeiro; o termo e a pergunta vão depois das fichas, na mensagem do utilizador
+        rules, _, data = self.model.prompts[0].partition("\n\nFICHAS:\n")
+        self.assertIn("TERMO: «biombo»\nPERGUNTA DO VISITANTE: «", data)
+        self.assertNotIn("biombo", rules)
         self.assertIn("não expliques com o que sabes de memória", self.model.prompts[0])
         self._opening("A screen is a folding panel.", term="screen", language="en")
-        self.assertIn("that speak of «screen»", self.model.prompts[0])
+        self.assertIn("TERM: «screen»\nVISITOR'S QUESTION: «", self.model.prompts[0])
 
 
 class TestAuthorOfTheFunction(_WithStoredSearch):

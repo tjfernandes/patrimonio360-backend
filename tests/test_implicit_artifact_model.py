@@ -190,5 +190,9 @@ class TestImplicitArtifactByModel(_Base):
         self.assertIn("A) «Fé» (n.º 60 Esc) — do conjunto «Devoção»\nB) peça sem título (n.º 584 Esc)\n\nMensagem do visitante:\n«E a Fé?»", prompt)
         # o modelo escreve o nome que a mensagem diz antes de escolher a letra
         self.assertIn("Primeiro: que nome diz a mensagem", prompt)
-        self.assertTrue(prompt.endswith('{"nome": "o nome que a mensagem diz, ou nenhum", "fala_de": "uma peça" ou "várias peças", '
-                                        '"peca": "letra" ou "nenhuma"}'))
+        # as perguntas na mensagem de sistema; as peças do ecrã e a mensagem do visitante na do utilizador
+        self.assertTrue(prompt.system.endswith('{"nome": "o nome que a mensagem diz, ou nenhum", "fala_de": "uma peça" ou '
+                                               '"várias peças", "peca": "letra" ou "nenhuma"}'))
+        self.assertTrue(prompt.user.startswith("O ecrã mostra estas peças, por esta ordem:\nA) «Fé»"))
+        self.assertTrue(prompt.user.endswith("Mensagem do visitante:\n«E a Fé?»"))
+        self.assertNotIn("Fé", prompt.system)

@@ -13,13 +13,19 @@ PREPROCESS_SYSTEM = (
 )
 
 
-def _question(*, message: str, question: str, key: str, answers: str, in_system: bool, says: str | None = None) -> SplitPrompt:
+def _question(
+    *, message: str, question: str, key: str, answers: str, in_system: bool, says: str | None = None, data: str | None = None,
+) -> SplitPrompt:
     """Uma pergunta de escolha sobre a mensagem do visitante. `in_system`: a pergunta e as opções vão na
     mensagem de sistema (só a mensagem do visitante fica na do utilizador); senão vão com a mensagem.
-    Qual das duas dá melhor muda de pergunta para pergunta: mede-se (scripts/medir_pre_processamento.py)."""
+    Qual das duas dá melhor muda de pergunta para pergunta: mede-se (scripts/medir_pre_processamento.py).
+    `data`: o que muda de pedido para pedido além da mensagem (a peça à frente do visitante, o nome de um
+    artista); vai na mensagem do utilizador, antes da mensagem do visitante."""
     first = says or '"o_que_pede": "em poucas palavras, o que a mensagem pede"'
     json_line = f'Responde só com JSON: {{{first}, "{key}": {answers}}}'
     visitor = f"Mensagem de um visitante do museu:\n«{message}»"
+    if data:
+        visitor = f"{data}\n\n{visitor}"
     if in_system:
         return SplitPrompt(system=f"{PREPROCESS_SYSTEM}\n\n{question}\n{json_line}", user=visitor)
     return SplitPrompt(system=PREPROCESS_SYSTEM, user=f"{visitor}\n\n{question}\n{json_line}")
@@ -164,6 +170,10 @@ def build_implicit_artifact_prompt(*, entities: list[dict], open_piece: dict | N
     36 de 36, e 149 dos 153 casos anteriores (antes, 150). O campo «uma ou várias» chama-se
     «fala_de»: com «quantas», «tem quantas figuras?» era lido como várias peças.
     Qualquer alteração repete a medição (docs/peca-implicita-pelo-modelo.md).
+
+    Desde 2026-12-09 as perguntas vão na mensagem de sistema e as peças do ecrã e a mensagem do
+    visitante na do utilizador (antes ia tudo na do utilizador): 185 dos 192 casos, antes 183
+    (scripts/medir_peca_implicita.py, os seis grupos).
     """
 
     def line(letter: str, entity: dict) -> str:
@@ -178,14 +188,17 @@ def build_implicit_artifact_prompt(*, entities: list[dict], open_piece: dict | N
     if open_piece is not None:
         listed += ("\n" if listed else "") + "Fora desta lista, o visitante tem aberta na visita a peça:\n"
         listed += line(IMPLICIT_ARTIFACT_OPEN_LETTER, open_piece)
-    return (
-        "Um visitante de um museu fala com um assistente. O ecrã mostra estas peças, por esta ordem:\n"
-        f"{listed}\n\nMensagem do visitante:\n«{message}»\n\n"
-        "Primeiro: que nome diz a mensagem (de uma peça, de uma pessoa, de um tipo de peças)? Se não diz nenhum, «nenhum».\n"
-        "Segundo: a mensagem fala de uma peça só, ou de várias peças (um tipo de peças)?\n"
-        "Depois: se fala de uma só e esse nome, um número de inventário ou uma posição no ecrã aponta para uma destas peças, a letra dessa peça. "
-        "Senão, «nenhuma»: fala de várias, o nome é de uma pessoa ou de uma peça que não é nenhuma destas, ou a mensagem não diz de que peça fala.\n"
-        'Responde só com JSON: {"nome": "o nome que a mensagem diz, ou nenhum", "fala_de": "uma peça" ou "várias peças", "peca": "letra" ou "nenhuma"}'
+    return SplitPrompt(
+        system=(
+            "Um visitante de um museu fala com um assistente. Recebes as peças que o ecrã lhe mostra, pela ordem em que "
+            "aparecem, e a mensagem dele. Não respondes ao visitante: dizes de que peça do ecrã a mensagem fala.\n\n"
+            "Primeiro: que nome diz a mensagem (de uma peça, de uma pessoa, de um tipo de peças)? Se não diz nenhum, «nenhum».\n"
+            "Segundo: a mensagem fala de uma peça só, ou de várias peças (um tipo de peças)?\n"
+            "Depois: se fala de uma só e esse nome, um número de inventário ou uma posição no ecrã aponta para uma destas peças, a letra dessa peça. "
+            "Senão, «nenhuma»: fala de várias, o nome é de uma pessoa ou de uma peça que não é nenhuma destas, ou a mensagem não diz de que peça fala.\n"
+            'Responde só com JSON: {"nome": "o nome que a mensagem diz, ou nenhum", "fala_de": "uma peça" ou "várias peças", "peca": "letra" ou "nenhuma"}'
+        ),
+        user=f"O ecrã mostra estas peças, por esta ordem:\n{listed}\n\nMensagem do visitante:\n«{message}»",
     )
 
 
@@ -224,6 +237,10 @@ def build_focused_author_prompt(*, message: str, title: str, author: str, previo
     before = f" O pedido anterior do visitante foi «{previous.strip()}»." if (previous or "").strip() else ""
     return _question(
         message=message,
+        # A peça e o pedido anterior ficam na pergunta, na mensagem de sistema. Com eles na mensagem do
+        # utilizador (medido a 2026-12-09, scripts/medir_autor_da_peca.py) os seguimentos de uma pesquisa
+        # («e pinturas?», «e do século XVI?») passavam a ser lidos como «obras deste autor»: 11 de 20 certos,
+        # contra 20 de 20 assim (docs/prompts-sistema-e-utilizador.md).
         question=(
             f"O visitante tem à frente {piece}, de {author}.{before} O que pede a mensagem?\n"
             "A) as outras obras de quem fez esta peça, ou saber quem ele foi, sem dizer o nome "
@@ -254,15 +271,21 @@ def build_author_only_prompt(*, message: str, words: str) -> str:
 
     Com a AMÁLIA (2026-12-05): 74 de 74 e 5 de 5 com a pergunta na mensagem de
     sistema e «o que pede» antes da letra; com a redação anterior, 2 de 5.
+
+    Desde 2026-12-09 a pergunta, na mensagem de sistema, é fixa, e o nome do artista
+    vai na mensagem do utilizador, antes da mensagem do visitante: 73 de 74 e 5 de 5,
+    o mesmo que com o nome dentro da pergunta (scripts/medir_pre_processamento.py autor).
     """
     return _question(
         message=message,
+        data=f"Artista: «{words}»",
         question=(
-            f"«{words}» é o nome de um artista. Para responder a esta mensagem, que peças do museu se devem mostrar?\n"
-            f"A) só peças feitas por «{words}» (o visitante quer as obras dele ou saber quem foi)\n"
-            f"B) peças de «{words}» e de outro artista que a mensagem também nomeia\n"
-            f"C) peças de artistas parecidos com «{words}», do mesmo tempo ou do mesmo género\n"
-            f"D) peças de outros artistas, e não de «{words}»"
+            "Recebes o nome de um artista e a mensagem de um visitante. Para responder a esta mensagem, que peças do "
+            "museu se devem mostrar?\n"
+            "A) só peças feitas por esse artista (o visitante quer as obras dele ou saber quem foi)\n"
+            "B) peças desse artista e de outro artista que a mensagem também nomeia\n"
+            "C) peças de artistas parecidos com esse, do mesmo tempo ou do mesmo género\n"
+            "D) peças de outros artistas, e não desse"
         ),
         key="resposta", answers='"A", "B", "C" ou "D"', in_system=True,
     )
@@ -343,15 +366,6 @@ def build_follow_up_resolution_prompt(
         ),
         "MENSAGENS_ANTERIORES:\n",
     )
-
-
-RETRIEVAL_QUERY_REWRITE_SYSTEM_PROMPT = (
-    "És um extrator de expressões de pesquisa para um índice de acervo museológico.\n"
-    "A tua tarefa NÃO é responder ao utilizador.\n"
-    "A tua tarefa NÃO é resumir a pergunta.\n"
-    "A tua tarefa é extrair a expressão nominal concreta que deve ser pesquisada no índice.\n"
-    "Responde APENAS JSON válido.\n"
-)
 
 
 def build_retrieval_query_rewrite_prompt(

@@ -53,7 +53,8 @@ class TestDraftWithSummaries(_Base):
         for prompt in per_piece:
             self.assertEqual(prompt.count("Título: "), 1)
             self.assertIn("no máximo 25 palavras ao todo", prompt)
-            self.assertIn("O visitante pediu:\n«esculturas de barro»", prompt)
+            self.assertTrue(prompt.user.startswith("PEDIDO DO VISITANTE: «esculturas de barro»\n\nFICHA:\n"))
+            self.assertNotIn("esculturas de barro", prompt.system)   # as regras são fixas; o pedido vai com a ficha
             self.assertNotIn("Na visita virtual", prompt)
         opening = [prompt for prompt in thinker.prompts if "FICHAS:\n" in prompt]
         self.assertEqual(len(opening), 1)
@@ -73,7 +74,7 @@ class TestDraftWithSummaries(_Base):
         class _Copies(_Thinker):
             async def generate(self, *, message, **kwargs):
                 response = await super().generate(message=message, **kwargs)
-                if "FICHA:\n" in message and "O visitante pediu" in message and "Título: Fé " in message:
+                if "FICHA:\n" in message and "PEDIDO DO VISITANTE" in message and "Título: Fé " in message:
                     response.parsed_json["frase"] = "Escultura de barro que representa a Fé."
                 return response
 
@@ -82,7 +83,7 @@ class TestDraftWithSummaries(_Base):
         draft = asyncio.run(service._draft_answer(user_message="esculturas de barro", cards=CARDS, language="pt"))
         self.assertEqual(draft.summaries[0], "frase da peça Fé.")
         about_faith = [prompt for prompt in thinker.prompts if "FICHA:\n" in prompt and "Título: Fé " in prompt]
-        self.assertEqual(["O visitante pediu" in prompt for prompt in about_faith], [True, False])
+        self.assertEqual(["PEDIDO DO VISITANTE" in prompt for prompt in about_faith], [True, False])
         self.assertEqual(sum("FICHA:\n" in prompt for prompt in thinker.prompts), 4)   # as outras duas ficam como vieram
         words = service._asked_words_without_record
         record = "Título: Retrato de senhora | Categoria: Pintura\nAspeto na fotografia: motivos: vestido branco, jóia, fieira de pérolas"
@@ -149,18 +150,25 @@ class TestDraftWithSummaries(_Base):
         self.assertIn("só com o que está na ficha", sentence)
         self.assertIn("nunca com o gerúndio", sentence)
         self.assertIn("não fales da visita virtual", sentence)
-        self.assertTrue(sentence.endswith('Responde só com JSON: {"frase": "..."}\n\nFICHA:\nFICHA-DE-TESTE'))
+        self.assertTrue(sentence.system.startswith("És a Amália, a guia virtual de um museu."))
+        self.assertTrue(sentence.system.endswith('Responde só com JSON: {"frase": "..."}'))
+        self.assertEqual(sentence.user, "PEDIDO DO VISITANTE: «pinturas com barcos»\n\nFICHA:\nFICHA-DE-TESTE")
         # sem o pedido (a frase que se pede outra vez): não vai, nem a instrução que fala dele
         visual = build_draft_sentence_prompt(user_message=None, card="x")
-        self.assertNotIn("O visitante pediu", visual)
+        self.assertNotIn("PEDIDO DO VISITANTE", visual)
         self.assertNotIn("o pedido", visual)
+        self.assertEqual(visual.user, "FICHA:\nx")
         self.assertIn("diz brevemente o que a peça é, em uma ou duas frases curtas", visual)
         opening = build_draft_opening_prompt(user_message="Quem pintou as Tentações?", cards="FICHA-DE-TESTE")
         self.assertIn("Se o visitante perguntou quem, quando, onde ou se há, a frase responde a isso", opening)
         self.assertIn("não fale de nenhuma em particular", opening)
         self.assertIn("Não escrevas títulos de peças", opening)
         self.assertIn("nunca com o gerúndio", opening)
-        self.assertTrue(opening.endswith('{"abertura": "..."}\n\nFICHAS:\nFICHA-DE-TESTE'))
+        self.assertTrue(opening.system.startswith("És a Amália, a guia virtual de um museu."))
+        self.assertTrue(opening.system.endswith('{"abertura": "..."}'))
+        self.assertNotIn("Tentações", opening.system)   # o pedido do visitante não entra nas regras
+        self.assertEqual(opening.user, "FICHAS:\nFICHA-DE-TESTE\n\nPEDIDO DO VISITANTE: «Quem pintou as Tentações?»\n\n"
+                                       "Devolve o JSON com a frase que responde a este pedido.")
         # sem exemplos com objetos: o modelo copiava-os para as frases (docs/rascunho-e-reescrita.md)
         for prompt in (sentence, visual, opening):
             self.assertNotIn("livro", prompt)
@@ -294,10 +302,14 @@ class TestSplitPrompts(_Base):
 
         sentence = build_draft_sentence_prompt(user_message="pinturas com barcos", card="FICHA-DE-TESTE")
         opening = build_draft_opening_prompt(user_message="Quem pintou?", cards="FICHAS-DE-TESTE")
-        for prompt, data in ((sentence, "FICHA:\nFICHA-DE-TESTE"), (opening, "FICHAS:\nFICHAS-DE-TESTE")):
+        for prompt, data, asked in ((sentence, "FICHA:\nFICHA-DE-TESTE", "pinturas com barcos"),
+                                    (opening, "FICHAS:\nFICHAS-DE-TESTE", "Quem pintou?")):
             self.assertIsInstance(prompt, SplitPrompt)
-            self.assertEqual(prompt.user, data)
-            self.assertTrue(prompt.system.startswith("És o pré-processador de um guia de museu."))
+            # as regras, fixas, na mensagem de sistema; a ficha e o pedido do visitante na do utilizador
+            self.assertIn(data, prompt.user)
+            self.assertIn(f"PEDIDO DO VISITANTE: «{asked}»", prompt.user)
+            self.assertNotIn(asked, prompt.system)
+            self.assertTrue(prompt.system.startswith("És a Amália, a guia virtual de um museu."))
             # como texto é a instrução seguida dos dados: é o que os registos e os modelos falsos dos testes leem
             self.assertEqual(str(prompt), f"{prompt.system}\n\n{prompt.user}")
         self.assertEqual(split_prompt(sentence, None), (sentence.user, sentence.system))
