@@ -190,7 +190,7 @@ class TestCountByEnrichedFields(TestFastPath):
         call = gateway.calls[0]
         self.assertEqual(gateway.enriched_calls[1][2], [{"enr_tipo": ["escultura"]}, {"enr_materiais": ["madeira"]}])
         self.assertEqual((call["subject"], call["in_tour"]), ("", True))
-        self.assertEqual(call["filters"]["_temporal_interval"]["start_year"], 1700)
+        self.assertEqual(call["filters"]["_temporal_interval"]["start_year"], 1701)
 
     def test_no_piece_counts_zero(self) -> None:
         gateway = _EnrichedGateway([], total_all=0, total_dated=0, ids=())

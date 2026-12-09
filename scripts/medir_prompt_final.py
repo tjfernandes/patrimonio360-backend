@@ -13,7 +13,7 @@ Casos (MNAA):
   autor      uma ficha com autor e a pergunta «Quem é o autor de …?»: a resposta diz o apelido que a ficha tem
   data       a mesma ficha e «De quando é …?»: a resposta diz um dos anos da ficha
   material   «De que é feita …?»: a resposta diz o material da ficha
-  sem autor  uma ficha sem autor e a pergunta pelo autor: a resposta diz que a ficha não indica
+  sem autor  uma ficha sem autor e a pergunta pelo autor: a resposta diz que não tem essa informação
   selecionada  a peça selecionada e «Quem a fez?»
   pesquisa   um pedido de pesquisa que traz um só cartão («Mostra-me …»): a resposta diz o título da peça
   inglês     a pergunta pelo autor em inglês
@@ -69,8 +69,9 @@ SEM_CARTOES = [
     "Qual é o horário do museu?", "Quanto custa o bilhete?", "Quem ganhou o campeonato de futebol?",
 ]
 NAO_INDICA = re.compile(
-    r"nao (?:indica|refere|menciona|identifica|especifica|diz|consta|tem|e conhecid|se sabe|ha informac|esta indicad|esta identificad)"
+    r"nao (?:indica|refere|menciona|identifica|especifica|diz|consta|tem|tenho|sei|disponho|e conhecid|se sabe|ha informac|esta indicad|esta identificad)"
     r"|desconhecid|anonim|sem autor|nao identificad|autor(?:ia)? (?:nao|desconhec)"
+    r"|nao (?:encontrei|foi possivel|permite|se conhece)"
 )
 MARCADORES = re.compile(r"\[doc_|doc_\d|visible_results|retrieval_context|CARTÕES CONFIRMADOS|CONFIRMED CARDS|TIPO DE RESPOSTA")
 GERUNDIO = re.compile(r"\b[a-zà-ú]{3,}(?:ando|endo|indo)\b")

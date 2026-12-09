@@ -214,7 +214,7 @@ class TestPrompt(unittest.TestCase):
         return build_final_answer_prompt_v2(
             museum_name="Museu Nacional do Azulejo", intent="search", mode="rag", rolling_summary="",
             filters_state={}, user_message="encontra a fuga para o egito", rewritten_query="fuga para o egito",
-            retrieval_context="[doc_1] Título: Fuga para o Egipto | Inventário: MNAz 1690 Az",
+            retrieval_context="[doc_1] Título: Fuga para o Egipto | Inventário: MNAz 1690 Az\n[doc_2] Título: Fuga para o Egipto | Inventário: MNAz 1691 Az",
             language=language, select_cards=select_cards,
         )
 

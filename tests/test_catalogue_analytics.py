@@ -193,10 +193,10 @@ class TestFastPath(_Base):
         response = asyncio.run(service.handle_message(self._request("quantos vestidos do século XVIII há nesta visita?")))
         call = gateway.calls[0]
         self.assertEqual((call["subject"], call["in_tour"], call["size"]), ("vestidos", True, 8))
-        # o extrator de séculos do backend usa 1700–1799 para o século XVIII
+        # o século XVIII vai de 1701 a 1800, como no catálogo
         interval = call["filters"]["_temporal_interval"]
-        self.assertEqual((interval["start_year"], interval["end_year"]), (1700, 1799))
-        self.assertEqual(response.reply, "Há 3 peças desta visita virtual que correspondem a «vestidos» entre 1700 e 1799; 3 com data na ficha. Os cartões abaixo mostram as primeiras.")
+        self.assertEqual((interval["start_year"], interval["end_year"]), (1701, 1800))
+        self.assertEqual(response.reply, "Há 3 peças desta visita virtual que correspondem a «vestidos» entre 1701 e 1800; 3 com data na ficha. Os cartões abaixo mostram as primeiras.")
         self.assertEqual(len(response.artifact_results), 3)
 
     def test_centuries(self) -> None:

@@ -10843,7 +10843,10 @@ class ChatService:
             century = self._parse_supported_century(match.group(1))
             if century is None:
                 continue
-            start_year = (century - 1) * 100
+            # o século XVII vai de 1601 a 1700, como no catálogo («século XVI» é 1501–1600) e em century_of. Com
+            # 1600–1699 o ano 1600 ficava nos dois séculos e a pesquisa trazia as peças do século anterior:
+            # em «cerâmica do século XVII», 5 dos 8 cartões eram do XVI (2026-12-09).
+            start_year = (century - 1) * 100 + 1
             return TemporalQuery(
                 start_year=start_year,
                 end_year=start_year + 99,
