@@ -250,3 +250,14 @@ class TestAnalyticsSubject(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCompletionChangesOnePart(unittest.TestCase):
+    def test_the_rule_and_its_example_are_in_the_prompt(self) -> None:
+        # «e depois de cristo apenas» ficava como estava e a pesquisa perdia as estátuas de mármore (2026-12-09)
+        from app.prompts.query_planner_prompts import build_request_completion_prompt
+
+        prompt = build_request_completion_prompt(history_lines=["Visitante: Mostra-me cómodas"], message="e só as do século XVIII?")
+        self.assertIn("só muda ou junta uma parte do pedido anterior", prompt.system)
+        self.assertIn("«Mostra-me cómodas de pau-santo do século XVIII»", prompt.system)
+        self.assertNotIn("Cristo", prompt.system)

@@ -99,6 +99,13 @@ def build_request_completion_prompt(*, history_lines: list[str], message: str) -
             "(«Quem o fez?» depois de se falar da Custódia de Belém → «Quem fez a Custódia de Belém?»; «E de prata?» depois de "
             "«Mostra-me brincos de ouro» → «Mostra-me brincos de prata»). Escreves na língua da mensagem (se está em inglês, em inglês), "
             "não lhe respondes e não acrescentas nada que não esteja na mensagem ou na conversa.\n"
+            # «e depois de cristo apenas» depois de «Encontra estátuas antes de cristo de marmore» ficava como estava, e a
+            # pesquisa perdia as estátuas de mármore (2026-12-09). Com esta frase, nos 16 seguimentos de
+            # tests/request_reading_cases.py e em 8 que mudam uma parte do pedido (temperatura 0): pedidos que não
+            # ficam completos 10 de 24 → 6 de 24; dos 8 novos 3 → 0. docs/seguimento-que-muda-uma-parte.md
+            "Quando a mensagem só muda ou junta uma parte do pedido anterior (uma época, um material, um tipo, um autor), o pedido "
+            "completo é o pedido anterior com essa parte mudada ou junta, e o resto fica («e só as do século XVIII?» depois de "
+            "«Mostra-me cómodas de pau-santo» → «Mostra-me cómodas de pau-santo do século XVIII»).\n"
             # o valor do exemplo fica «...»: com uma descrição lá dentro, a AMÁLIA devolvia a descrição
             'Devolves só JSON: {"pedido": "..."}, em que o valor é a mensagem reescrita e mais nada, sem comentário.'
         ),
