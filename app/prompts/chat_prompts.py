@@ -591,12 +591,11 @@ def build_plain_opening_prompt(*, cards: str, language: str | None = None) -> st
     )
 
 
-def build_term_opening_prompt(*, user_message: str, term: str, cards: str, language: str | None = None, period=None) -> str:
+def build_term_opening_prompt(*, user_message: str, term: str, cards: str, language: str | None = None) -> str:
     """A abertura quando o visitante pergunta o que uma coisa é ou quem alguém foi (a função explain_term) e
     os cartões são as peças cujas fichas falam disso: responde com o que essas fichas dizem, e só com isso.
     As regras vão na mensagem de sistema; as fichas, o termo e a pergunta do visitante, na do utilizador.
-    `period`: quando o termo é uma época ou um estilo, os anos dela vão também."""
-    period_rule, period_line = _period_lines(period, english=_normalize_language(language) == "en")
+    A época do termo («maneirismo») não vai aqui: estas fichas falam dele, e é isso que a abertura diz."""
     if _normalize_language(language) == "en":
         return SplitPrompt(
             system=(
@@ -606,10 +605,10 @@ def build_term_opening_prompt(*, user_message: str, term: str, cards: str, langu
                 "answer to the question: one or two short sentences, of at most 40 words in all, in English, with what "
                 "these records say about the term. Use only what is in the records: do not explain from what you know "
                 "by heart. If the records are not enough to answer, say only that the museum has these objects "
-                f"connected with the term. {period_rule}{_OPENING_NEVER_EN}"
+                f"connected with the term. {_OPENING_NEVER_EN}"
             ),
             user=(
-                f"RECORDS:\n{cards}\n\n{period_line}TERM: «{term}»\nVISITOR'S QUESTION: «{user_message}»\n\n"
+                f"RECORDS:\n{cards}\n\nTERM: «{term}»\nVISITOR'S QUESTION: «{user_message}»\n\n"
                 f"Return the JSON with the answer to this question, only with what the records say about «{term}»."
             ),
         )
@@ -620,10 +619,10 @@ def build_term_opening_prompt(*, user_message: str, term: str, cards: str, langu
             "fez. Cada cartão já diz o que a sua peça é. Tu escreves só a resposta à pergunta: uma ou duas frases curtas, "
             "com 40 palavras no máximo ao todo, em português de Portugal, com o que estas fichas dizem sobre o termo. Usa "
             "só o que está nas fichas: não expliques com o que sabes de memória. Se as fichas não chegam para responder, "
-            f"diz só que o museu tem estas peças ligadas ao termo. {period_rule}{_OPENING_NEVER_PT}"
+            f"diz só que o museu tem estas peças ligadas ao termo. {_OPENING_NEVER_PT}"
         ),
         user=(
-            f"FICHAS:\n{cards}\n\n{period_line}TERMO: «{term}»\nPERGUNTA DO VISITANTE: «{user_message}»\n\n"
+            f"FICHAS:\n{cards}\n\nTERMO: «{term}»\nPERGUNTA DO VISITANTE: «{user_message}»\n\n"
             f"Devolve o JSON com a resposta a esta pergunta, só com o que as fichas dizem sobre «{term}»."
         ),
     )
