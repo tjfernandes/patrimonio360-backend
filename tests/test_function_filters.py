@@ -254,6 +254,67 @@ class TestInTheSearch(_Base):
         self.assertEqual(seen, [{"filters": {}, "only_ids": {"b1", "b2"}, "inventory_number": None}])
 
 
+class TestInTheLog(TestInTheSearch):
+    """O registo diz a função, os campos e o que eles filtraram, e o deploy/amalia_logs.sh mostra-o por extenso."""
+
+    def _logged(self, text: str, message: str, **kwargs) -> tuple[str, str, str]:
+        """(as linhas do backend, o pedido como o visualizador o mostra, a linha dele no índice)."""
+        from tests.test_amalia_logs import V, _Capture, _load, _render
+
+        with _Capture() as capture:
+            self._search(text, message, **kwargs)
+        request = _load(capture.text)[0]["rid123"]
+        return capture.text, _render(request), V.Renderer(V.Style(False), full=False, width=160).index_line(request)
+
+    def test_the_function_and_its_fields_are_written_out(self) -> None:
+        call = function_call_text("search_artworks", type="escultura", material="marfim", query="esculturas em marfim")
+        raw, shown, index = self._logged(call, "esculturas em marfim")
+        self.assertIn("chat.function_choice", raw)
+        self.assertIn("function=search_artworks fields='type=escultura · material=marfim · query=esculturas em marfim'", raw)
+        self.assertNotIn("dict(len=", raw)
+        self.assertIn("função: search_artworks · type=escultura · material=marfim · query=esculturas em marfim", shown)
+        self.assertIn("filtros da função: tipo Escultura · material «marfim»: 1 peça → 5 resultados", shown)
+        self.assertIn("função search_artworks", shown.splitlines()[2])  # no cabeçalho do pedido
+        self.assertIn("search_artworks", index)
+
+    def test_a_field_the_check_took_out_is_said_with_what_the_model_wrote(self) -> None:
+        call = function_call_text("search_artworks", type="pintura", author="Rembrandt", query="barcos")
+        _raw, shown, _index = self._logged(call, "pinturas com barcos")
+        self.assertIn("função: search_artworks · type=pintura · query=barcos", shown)
+        self.assertIn("campos que a conferência tirou: author=Rembrandt", shown)
+        self.assertIn("o modelo escreveu: search_artworks · type=pintura · author=Rembrandt · query=barcos", shown)
+
+    def test_no_function_is_said_too(self) -> None:
+        raw, shown, index = self._logged("Não sei que função usar.", "pinturas com barcos")
+        self.assertIn("function=none", raw)
+        self.assertIn("função: nenhuma serviu", shown)
+        self.assertIn("o modelo escreveu: (texto, sem função) Não sei que função usar.", shown)
+        self.assertIn(" —  ", index)
+
+    def test_the_filters_that_found_nothing_are_named(self) -> None:
+        call = function_call_text("search_artworks", type="escultura", material="marfim", query="esculturas em marfim")
+        _raw, shown, _index = self._logged(call, "esculturas em marfim", found=lambda call: 0 if call["only_ids"] else 3)
+        self.assertIn("nada com os filtros da função (tipo Escultura · material «marfim»: 1 peça): a pesquisa repete-se sem eles", shown)
+        self.assertNotIn("filtros da função:", shown)
+
+    def test_the_author_the_title_and_the_term(self) -> None:
+        call = function_call_text("search_artworks", author="Gregório Lopes", query="obras")
+        self.assertIn("filtros da função: autor Gregório Lopes: só as obras dele → 5 resultados",
+                      self._logged(call, "Mostra-me obras de Gregório Lopes")[1])
+        gateway = _Gateway(texts={("Ecce Homo", "title"): ["e1", "e2"]})
+        shown = self._logged(function_call_text("get_artwork", title="Ecce Homo"), "Quem pintou o Ecce Homo?", gateway=gateway)[1]
+        self.assertIn("função: get_artwork · title=Ecce Homo", shown)
+        self.assertIn("filtros da função: título «Ecce Homo»: 2 peças → 5 resultados", shown)
+        gateway = _Gateway(texts={("barroco", "search_text"): ["b1", "b2"]})
+        shown = self._logged(function_call_text("explain_term", term="barroco"), "Fala-me do barroco", gateway=gateway)[1]
+        self.assertIn("filtros da função: termo «barroco»: 2 peças → 5 resultados", shown)
+
+    def test_the_inventory_number_says_whether_the_record_was_found(self) -> None:
+        shown = self._logged(function_call_text("get_artwork", title="1086 Pint"), "1086 Pint")[1]
+        self.assertIn("função: get_artwork · inventory_number=1086 Pint", shown)
+        self.assertIn("número de inventário «1086 Pint»: nenhuma ficha com esse número", shown)
+
+
 class TestInventoryNumberOfTheFunction(_Base):
     def _fetch(self, docs: list[dict], message: str, number: str | None):
         service = self._service(self._settings())

@@ -144,6 +144,28 @@ class TestParser(unittest.TestCase):
         self.assertEqual(V.assign_phases(items), [V.P_RESPOSTA, V.P_RESPOSTA])
 
 
+class TestFunctionChoice(unittest.TestCase):
+    def test_the_call_the_model_wrote_in_one_line(self) -> None:
+        reply = "<tool_call>\n<function= search_artworks>\n<parameter= type>\nescultura\n</parameter>\n<parameter=material>marfim</parameter>\n</function>\n</tool_call>"
+        self.assertEqual(V.function_call_line(reply), "search_artworks(type=escultura, material=marfim)")
+        self.assertEqual(V.function_call_line("<tool_call><function=small_talk></function></tool_call>"), "small_talk()")
+        self.assertIsNone(V.function_call_line("Olá! Em que posso ajudar?"))
+
+    def test_a_log_from_before_the_values_were_written(self) -> None:
+        log = ("2026-12-07 17:24:05.100 INFO     [a] [rid=r] chat.function_choice conversation_id=c query_id=q "
+               "function=search_artworks function_args=dict(len=2,keys=query,type) dropped=list(len=0)\n")
+        request = _load(log)[0]["r"]
+        self.assertEqual(request.function, "search_artworks")
+        text = _render(request)
+        self.assertIn("função: search_artworks · campos query, type (os valores não ficaram neste registo)", text)
+        self.assertNotIn("tirou", text)
+
+    def test_requests_without_a_choice_show_nothing(self) -> None:
+        request = _load(OLD_LOG)[0]["aaa111"]
+        self.assertEqual(request.function, "")
+        self.assertNotIn("função", _render(request).splitlines()[2])
+
+
 class TestLive(unittest.TestCase):
     """-f: os passos saem à medida que chegam, cada um uma só vez."""
 

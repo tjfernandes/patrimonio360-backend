@@ -5650,15 +5650,19 @@ class ChatService:
             requested_format.type == "text"
             and not self._selected_artifact_from_metadata(payload.metadata if isinstance(payload.metadata, dict) else None)
         ):
+            function_seen: dict[str, str] = {}
             function_call = await self._choose_function(
                 message=function_message, museum_name=payload.museum_name,
-                museum_slug=payload.museum_slug, museum_id=self._resolve_museum_id(payload),
+                museum_slug=payload.museum_slug, museum_id=self._resolve_museum_id(payload), seen=function_seen,
             )
+            # Por extenso, para se ler no registo (deploy/amalia_logs.sh): a função e os campos que ficaram, os
+            # que a conferência tirou e, quando a chamada não se aproveitou toda, o que o modelo escreveu.
             log_event(
                 logger, logging.INFO, "chat.function_choice", conversation_id=conversation_id, query_id=query_id,
-                function=function_call.name if function_call else None,
-                function_args=dict(function_call.args) if function_call else None,
-                dropped=list(function_call.dropped) if function_call else None,
+                function=function_call.name if function_call else "none",
+                fields=(function_calls.fields_text(function_call.args) or None) if function_call else None,
+                dropped="; ".join(function_call.dropped) if function_call and function_call.dropped else None,
+                written=function_seen.get("written") if function_call is None or function_call.dropped else None,
             )
             fast_kwargs = dict(
                 payload=payload, state=state, conversation_id=conversation_id, query_id=query_id, language=language,
@@ -6096,7 +6100,9 @@ class ChatService:
                 # nada com os campos da função: procura-se outra vez sem eles
                 log_event(
                     logger, logging.INFO, "chat.function_filters.dropped", conversation_id=conversation_id, query_id=query_id,
-                    type=function_category or None, read_as=function_scope["read_as"],
+                    filters=" · ".join(self._function_filter_parts(
+                        str(effective_filters.get("category") or "") if function_category else "", function_scope["read_as"],
+                    )),
                 )
                 effective_filters = {key: value for key, value in effective_filters.items() if key != "category"}
                 function_category, function_author, function_ids = "", None, None
@@ -6104,7 +6110,9 @@ class ChatService:
                 retrieval_context, retrieved_docs_count, retrieved_docs, retrieval_request = await retrieve_text(
                     effective_filters, scoped=False
                 )
-            if str(retrieval_request.get("kind") or "") != "text":
+            retrieved_kind = str(retrieval_request.get("kind") or "")
+            said_inventory_number = str(function_scope["inventory_number"] or "")
+            if retrieved_kind != "text":
                 # a ficha veio pelo número de inventário ou é a apresentação do museu: os filtros não entraram
                 function_author, function_ids = None, None
                 function_scope = self._no_function_scope()
@@ -6112,6 +6120,19 @@ class ChatService:
                 retrieval_request["function_type_filter"] = function_category
             if function_scope["read_as"]:
                 retrieval_request["function_filters"] = dict(function_scope["read_as"])
+            # o que os campos da função fizeram à pesquisa, por extenso (deploy/amalia_logs.sh)
+            filter_parts = self._function_filter_parts(
+                str(effective_filters.get("category") or "") if function_category and retrieved_kind == "text" else "",
+                function_scope["read_as"],
+            )
+            if said_inventory_number:
+                found = "ficha encontrada" if retrieved_kind == "inventory" else "nenhuma ficha com esse número"
+                filter_parts.insert(0, f"número de inventário «{said_inventory_number}»: {found}")
+            if filter_parts:
+                log_event(
+                    logger, logging.INFO, "chat.function_filters", conversation_id=conversation_id, query_id=query_id,
+                    filters=" · ".join(filter_parts), results=retrieved_docs_count,
+                )
             retrieval_request["museum_slug"] = search_museum_slug
             retrieval_request["search_scope"] = search_scope.model_dump(mode="json")
             retrieval_request["resolved_query"] = retrieval_query
@@ -8315,6 +8336,29 @@ class ChatService:
         return scope
 
     @staticmethod
+    def _function_filter_parts(type_label: str, read_as: dict[str, Any]) -> list[str]:
+        """O que os campos da função filtraram, em frases curtas para o registo: «tipo Escultura», «material
+        «marfim»: 106 peças», «autor Gregório Lopes: só as obras dele», «título «Ecce Homo»: 5 peças»."""
+        def pieces(count: int) -> str:
+            return "1 peça" if count == 1 else f"{count} peças"
+
+        parts: list[str] = [f"tipo {type_label}"] if type_label else []
+        material = read_as.get("material")
+        if material:
+            values = [value for value in material["values"] if fold_request(value) != fold_request(material["said"])]
+            known = f" (no vocabulário: {', '.join(material['values'])})" if values else ""
+            parts.append(f"material «{material['said']}»{known}: {pieces(material['pieces'])}")
+        author = read_as.get("author")
+        if author:
+            parts.append(
+                f"autor {author['name']}: " + ("só as obras dele" if author["only"] else "não filtra (o pedido não é só pelas obras dele)")
+            )
+        for key, label in (("title", "título"), ("term", "termo")):
+            if read_as.get(key):
+                parts.append(f"{label} «{read_as[key]['said']}»: {pieces(read_as[key]['pieces'])}")
+        return parts
+
+    @staticmethod
     def _within_ids(filters: dict[str, Any], only_ids: set[str] | None) -> dict[str, Any]:
         """Os filtros com a pesquisa restrita a estas peças. Junta-se ao que já as restringe (Tesouros
         Nacionais, o filtro dos campos enriquecidos): ficam as que estão nos dois; sem nenhuma em comum, a
@@ -8334,11 +8378,13 @@ class ChatService:
         return {"ids": None, "author": None, "author_only": False, "inventory_number": None, "term": None, "read_as": {}}
 
     async def _choose_function(
-        self, *, message: str, museum_name: str | None, museum_slug: str, museum_id: str | None
+        self, *, message: str, museum_name: str | None, museum_slug: str, museum_id: str | None,
+        seen: dict[str, str] | None = None,
     ) -> FunctionCall | None:
         """O modelo de pré-processamento escolhe uma das oito funções para a mensagem (app/services/function_calls.py)
         e preenche os campos; a chamada volta já conferida. Um pedido só, no formato de funções do modelo.
-        Falha, demora, resposta em texto ou chamada que não se aproveita: None, e a mensagem segue como uma pesquisa."""
+        Falha, demora, resposta em texto ou chamada que não se aproveita: None, e a mensagem segue como uma pesquisa.
+        `seen["written"]` fica com o que o modelo escreveu, antes da conferência (para o registo)."""
         cleaned = (message or "").strip()
         if not cleaned:
             return None
@@ -8361,7 +8407,14 @@ class ChatService:
         except Exception as exc:  # noqa: BLE001 — sem escolha, a mensagem é uma pesquisa
             log_event(logger, logging.WARNING, "chat.function_choice.llm_error", error=exc)
             return None
-        return function_calls.read_call(str(getattr(response, "text", "") or ""), message=cleaned, categories=categories)
+        text = str(getattr(response, "text", "") or "")
+        if seen is not None:
+            written = function_calls.parse_call(text)
+            seen["written"] = (
+                " · ".join(part for part in (written[0], function_calls.fields_text(written[1])) if part)
+                if written else f"(texto, sem função) {' '.join(text.split())[:120]}"
+            )
+        return function_calls.read_call(text, message=cleaned, categories=categories)
 
     def _museum_info_reply(self, *, topic: str, language: str, museum_id: str | None) -> str:
         """Horários, bilhetes, morada, contactos: não estão nas fichas, e o modelo inventava-os. A morada

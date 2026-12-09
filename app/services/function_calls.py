@@ -238,6 +238,16 @@ class FunctionCall:
         return {"name": self.name, "args": dict(self.args), "dropped": list(self.dropped)}
 
 
+_TEXT_FIELDS = ("query", "question", "theme")
+
+
+def fields_text(args: dict[str, Any]) -> str:
+    """Os campos de uma chamada numa linha, para o registo: «type=pintura · material=marfim · query=barcos».
+    Os campos de texto livre vão no fim, para os que filtram se lerem primeiro."""
+    ordered = sorted(args.items(), key=lambda item: item[0] in _TEXT_FIELDS)
+    return " · ".join(f"{key}={' '.join(str(value).split())}" for key, value in ordered)
+
+
 def parse_call(text: str) -> tuple[str, dict[str, str]] | None:
     """(nome, campos em texto) da primeira chamada que o modelo escreveu; None se respondeu em texto."""
     match = _CALL.search(text or "")

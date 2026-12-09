@@ -68,6 +68,7 @@ PHASE_BY_EVENT = (
     ("chat.implicit_artifact.", P_LEITURA), ("chat.selected_artifact.", P_LEITURA),
     ("chat.request_reading", P_LEITURA),
     ("chat.message.route", P_ROTA), ("rag.router_decision", P_ROTA),
+    ("chat.function_choice", P_ROTA), ("chat.function_", P_PESQUISA), ("chat.opening.", P_RESPOSTA),
     ("chat.message.finish", P_FECHO), ("chat.image.finish", P_FECHO), ("chat.model.finish", P_FECHO),
     ("rag.answer", P_FECHO), ("chat.response", P_FECHO), ("chat.message.thumbnail_fetch", P_FECHO),
     ("chat.card_", P_CARTOES), ("chat.visual_pick", P_CARTOES), ("chat.visual_card_facts", P_CARTOES),
@@ -326,6 +327,15 @@ class Request:
         return None
 
     @property
+    def function(self) -> str:
+        """A função que o modelo escolheu e o backend aceitou («—» se nenhuma serviu; vazio se não se escolheu)."""
+        choice = self.last("chat.function_choice")
+        if choice is None:
+            return ""
+        name = choice.fields.get("function") or "none"
+        return "—" if name == "none" else name
+
+    @property
     def subject(self) -> str:
         """O que pôr no lugar da pergunta quando o pedido não a traz no log."""
         route = self.last("chat.message.route")
@@ -496,6 +506,20 @@ def yes_no(value: Any) -> str:
 
 def compact(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+
+_FUNCTION_CALL = re.compile(r"<function=\s*([\w.-]+)\s*>(.*?)(?:</function>|$)", re.S)
+_FUNCTION_FIELD = re.compile(r"<parameter=\s*([\w.-]+)\s*>\s*(.*?)\s*</parameter>", re.S)
+
+
+def function_call_line(reply: str) -> str | None:
+    """A chamada de função que o modelo escreveu, numa linha: «search_artworks(type=pintura, query=barcos)».
+    None se a resposta não tem uma chamada."""
+    call = _FUNCTION_CALL.search(reply or "")
+    if call is None:
+        return None
+    fields = ", ".join(f"{key}={' '.join(value.split())}" for key, value in _FUNCTION_FIELD.findall(call.group(2)))
+    return f"{call.group(1)}({fields})"
 
 
 def fold(text: str) -> str:
@@ -722,6 +746,8 @@ class Renderer:
         out.append(s.cyan(rule))
         out.extend(s.bold(line) for line in self.wrap(f"{request.start:%d/%m %H:%M:%S}  {title}", " "))
         meta = [part for part in (request.field("museum_slug"), request.field("language"), request.route) if part]
+        if request.function:
+            meta.append("função " + (request.function if request.function != "—" else "nenhuma"))
         meta.append(color(status))
         if request.duration_ms is not None:
             meta.append(fmt_ms(request.duration_ms))
@@ -890,7 +916,10 @@ class Renderer:
             lines.append(s.dim("    └ resposta"))
             lines.extend(s.green(line) for line in self.wrap(text_of(io.get("response")), "      "))
         elif io.get("response") is not None:
-            lines.extend(s.green(line) for line in self.wrap("↳ " + text_of(io.get("response")), "    ", limit_lines=6))
+            reply = text_of(io.get("response"))
+            # a chamada de função numa linha, em vez do bloco <tool_call> que o modelo escreve
+            call = function_call_line(reply) if step == "escolha_da_funcao" else None
+            lines.extend(s.green(line) for line in self.wrap("↳ " + (call or reply), "    ", limit_lines=6))
         return lines
 
     def _opensearch(self, item: Item) -> list[str]:
@@ -926,6 +955,40 @@ class Renderer:
                 f"usado na pesquisa: {yes_no(f.get('used_request'))}")
         rest = self.kv(f, skip={"request", "follow_up", "used_request", "language"})
         return [line] + ([f"  {rest}"] if rest else [])
+
+    def _ev_chat_function_choice(self, item: Item) -> list[str]:
+        s, f = self.s, item.fields
+        name = f.get("function")
+        if not name or name == "none":
+            lines = ["função: " + s.bold("nenhuma serviu") + " · a mensagem segue para a pesquisa"]
+        else:
+            fields = f.get("fields")
+            if fields is None and f.get("function_args"):
+                # registos de antes de 2026-12-07: só ficavam os nomes dos campos
+                keys = re.search(r"keys=([^)]*)", f["function_args"])
+                fields = f"campos {keys.group(1).replace(',', ', ')} (os valores não ficaram neste registo)" if keys else None
+            lines = [f"função: {s.bold(name)} · " + (fields or "sem campos")]
+        dropped = f.get("dropped") or ""
+        if dropped and not dropped.startswith("list("):
+            lines.append(s.yellow("    campos que a conferência tirou: ") + dropped)
+        if f.get("written"):
+            lines.append(s.dim("    o modelo escreveu: ") + f["written"])
+        return lines
+
+    def _ev_chat_function_filters(self, item: Item) -> list[str]:
+        f = item.fields
+        results = f" → {f['results']} resultados" if f.get("results") not in (None, "") else ""
+        return [f"filtros da função: {self.s.bold(f.get('filters', '?'))}{results}"]
+
+    def _ev_chat_function_filters_dropped(self, item: Item) -> list[str]:
+        f = item.fields
+        what = f" ({f['filters']})" if f.get("filters") else ""
+        return [self.s.yellow("nada com os filtros da função") + f"{what}: a pesquisa repete-se sem eles"]
+
+    def _ev_chat_opening_asked_again(self, item: Item) -> list[str]:
+        f = item.fields
+        return [self.s.yellow("a abertura negava o que os cartões mostram") + f": «{f.get('denied', '')}»",
+                "    pedida outra vez, sem o pedido do visitante (diz só o que as peças são)"]
 
     def _ev_chat_message_route(self, item: Item) -> list[str]:
         f = item.fields
@@ -1191,7 +1254,7 @@ class Renderer:
         title = f"«{short(question, 70)}»" if question else request.subject
         warn = s.yellow(f" ⚠{len(request.problems)}") if request.problems else ""
         return (f"{request.start:%d/%m %H:%M:%S}  {s.dim(request.rid[:12]):<12}  {duration:>8}  "
-                f"{color(f'{status:<7}')}  {short(request.route, 34):<34}  {title}{warn}")
+                f"{color(f'{status:<7}')}  {short(request.route, 28):<28}  {request.function:<15}  {title}{warn}")
 
 
 def render_startup(events: list[Event], renderer: Renderer) -> list[str]:
